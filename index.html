@@ -889,6 +889,7 @@ let cpList = [];
 let cpIdx = 0;
 let cpCanvases = [];
 const COPY_COUNT = 3;
+const CP_CELL_HEIGHT = 140; // 抄写格统一高度（px）：所有题型一个大格，不再按字数/字母数算宽高
 let cpEraser = false;
 let cpEraserSize = 10; // 抄写练习橡皮大小（CSS px），画布内按 ×2 换算
 
@@ -909,58 +910,36 @@ function showCpItem() {
   }
   var item = cpList[cpIdx].item;
   var word = item.word;
-  var isEn = item.type === 'en' || item.type === 'en-sentence';
-  var isEnSentence = item.type === 'en-sentence' && word.split(/\s+/).length <= 5;
-  var isLongSentence = item.type === 'en-sentence' && word.split(/\s+/).length > 5;
   var isTextbook = item.type === 'textbook';
-  var units;
-  if (isEn && !isLongSentence) { units = word.split(/\s+/); }
-  else if (isEn || isTextbook) { units = [word]; } // 课文默写：整段作为一个格子
-  else { units = word.split(''); }
   document.getElementById('cp-counter').textContent = (cpIdx+1) + '/' + cpList.length;
   document.getElementById('cp-word').textContent = isTextbook ? (item.title || word) : word;
   var grid = document.getElementById('cp-grid');
   grid.innerHTML = '';
   cpCanvases = [];
-  // 预计算每个单词的宽度（所有行统一）
-  var cellWidths = [];
-  for (var j = 0; j < units.length; j++) {
-    if (isTextbook) {
-      cellWidths[j] = 0; // 不使用，宽度用100%
-    } else if (isEn || isEnSentence) {
-      cellWidths[j] = Math.max(120, units[j].length * (isEnSentence ? 36 : 38) + 24);
-    } else {
-      cellWidths[j] = 80;
-    }
-  }
-  var cellHeight = (isEn && !isLongSentence) ? 80 : (isTextbook || isLongSentence ? 200 : 120);
+  // 统一大格：整题一个大格，抄 COPY_COUNT 遍即 COPY_COUNT 行，不再按字数/字母数拆格或算宽高
   for (var i = 0; i < COPY_COUNT; i++) {
     var row = document.createElement('div');
-    row.style.cssText = 'display:flex;gap:6px;align-items:stretch;margin-bottom:8px;flex-wrap:' + (isTextbook || isLongSentence ? 'wrap' : 'nowrap');
+    row.style.cssText = 'display:flex;gap:6px;align-items:stretch;margin-bottom:8px';
     var rowLabel = document.createElement('div');
-    rowLabel.style.cssText = 'writing-mode:vertical-rl;font-size:12px;color:#bbb;min-width:18px;text-align:center;display:flex;align-items:center;justify-content:center;height:' + cellHeight + 'px';
+    rowLabel.style.cssText = 'writing-mode:vertical-rl;font-size:12px;color:#bbb;min-width:18px;text-align:center;display:flex;align-items:center;justify-content:center;height:' + CP_CELL_HEIGHT + 'px';
     rowLabel.textContent = '第' + (i+1) + '遍';
     row.appendChild(rowLabel);
-    for (var j = 0; j < units.length; j++) {
-      var cell = document.createElement('div');
-      var cellW = (isTextbook || isLongSentence) ? '100%' : (cellWidths[j] + 'px');
-      cell.style.cssText = 'border:2px dashed #ddd;border-radius:8px;position:relative;overflow:hidden;flex:0 0 auto;width:' + cellW + ';height:' + cellHeight + 'px';
-      if (i === 0) {
-        var hint = document.createElement('div');
-        var hintFontSize = isEnSentence ? '20px' : (isEn ? '24px' : (isTextbook ? '18px' : '36px'));
-        hint.style.cssText = 'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:' + hintFontSize + ';color:rgba(0,0,0,.08);pointer-events:none;user-select:none;white-space:' + (isTextbook || isLongSentence ? 'normal' : 'nowrap') + ';text-align:center;padding:8px;line-height:1.6';
-        hint.textContent = units[j];
-        cell.appendChild(hint);
-      }
-      var canvas = document.createElement('canvas');
-      canvas.style.width = '100%';
-      canvas.style.height = '100%';
-      canvas.style.touchAction = 'none';
-      cell.appendChild(canvas);
-      row.appendChild(cell);
-      cpCanvases.push(canvas);
+    var cell = document.createElement('div');
+    cell.style.cssText = 'border:2px dashed #ddd;border-radius:8px;position:relative;overflow:hidden;flex:1;width:100%;height:' + CP_CELL_HEIGHT + 'px';
+    if (i === 0) {
+      var hint = document.createElement('div');
+      hint.style.cssText = 'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:20px;color:rgba(0,0,0,.08);pointer-events:none;user-select:none;white-space:normal;text-align:center;padding:8px;line-height:1.6;max-width:96%';
+      hint.textContent = word;
+      cell.appendChild(hint);
     }
+    var canvas = document.createElement('canvas');
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.touchAction = 'none';
+    cell.appendChild(canvas);
+    row.appendChild(cell);
     grid.appendChild(row);
+    cpCanvases.push(canvas);
   }
   setTimeout(function() {
     cpCanvases.forEach(function(c) {

@@ -252,6 +252,11 @@ textarea{resize:vertical;min-height:80px}
     <button class="btn btn-outline btn-sm" style="flex:1" onclick="clearAutoMeanings()" >↩️ 清除自动翻译</button>
   </div>
   <div id="batch-translate-status" style="font-size:12px;color:var(--text2);margin-bottom:12px;line-height:1.6" >已添加的英语单词 / 句子，中文会自动补上并保存；也可点上方按钮一次性批量补全。</div>
+  <div style="display:flex;gap:8px;margin-bottom:8px" >
+    <button class="btn btn-outline btn-sm" style="flex:2" id="batch-tts-btn" onclick="batchGenerateAudio()" >🎙️ 批量生成语音</button>
+    <button class="btn btn-outline btn-sm" style="flex:1" onclick="stopBatchTts()" >⏹ 停止</button>
+  </div>
+  <div id="batch-tts-status" style="font-size:12px;color:var(--text2);margin-bottom:12px;line-height:1.6" >为已录入但还没有音频的词条生成高质量语音并绑定；需先在「语音」页启用预生成音频并填好服务地址。</div>
   <div id="word-list" style="padding-bottom:70px" ></div>
 </div>
 
@@ -557,6 +562,34 @@ textarea{resize:vertical;min-height:80px}
     <button class="btn btn-primary btn-sm" onclick="saveTranslateSettingsFromUI()" >保存翻译设置</button>
   </div>
 
+  <div class="card" style="margin-top:12px" >
+    <h3 style="margin-bottom:12px" >🎙️ 预生成音频（高质量神经语音）</h3>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px" >录入时把词语/句子转成高质量音频存到 NAS，朗读时优先播放。无需 API key，音质稳定、全设备一致。需先部署 edge-tts 服务。</div>
+    <div style="margin-bottom:12px" >
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text2)" >
+        <input type="checkbox" id="tts-enabled" onchange="onTtsSettingChange()" > 启用预生成音频
+      </label>
+    </div>
+    <div style="margin-bottom:12px" >
+      <label style="font-size:13px;color:var(--text2)" >TTS 服务地址</label>
+      <input id="tts-base" style="margin-top:4px;width:100%;box-sizing:border-box" placeholder="http://NAS_IP:8765" oninput="onTtsSettingChange()" >
+      <div style="font-size:12px;color:#888;margin-top:4px" >本机测试填 http://localhost:8765；部署后填 NAS 地址</div>
+    </div>
+    <div style="margin-bottom:12px" >
+      <label style="font-size:13px;color:var(--text2)" >中文音色</label>
+      <select id="tts-voice-zh" style="margin-top:4px;width:100%" onchange="onTtsSettingChange()" ></select>
+    </div>
+    <div style="margin-bottom:12px" >
+      <label style="font-size:13px;color:var(--text2)" >英文音色</label>
+      <select id="tts-voice-en" style="margin-top:4px;width:100%" onchange="onTtsSettingChange()" ></select>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap" >
+      <button class="btn btn-primary btn-sm" onclick="saveTtsSettingsFromUI()" >保存音频设置</button>
+      <button class="btn btn-outline btn-sm" onclick="testTtsService()" >测试连接</button>
+    </div>
+    <div id="tts-status" style="font-size:12px;color:#888;margin:8px 2px 0" >默认关闭；部署服务并填写地址后启用。</div>
+  </div>
+
   <div id="engine-status" style="font-size:12px;color:#888;margin:10px 2px 0" >默认使用系统语音，瞬时无卡顿；如需离线可选对应引擎</div>
 </div>
 
@@ -834,7 +867,7 @@ function showWpItem() {
   area.innerHTML = '';
   wpCanvas = null;
   wpCtx = null;
-  setTimeout(function() { speak(item.word); }, 300);
+  setTimeout(function() { speak(item.word, item); }, 300);
   setTimeout(function() { wpOpenHw(); }, 500);
 }
 
@@ -875,7 +908,7 @@ function wpSubmit() { wpIdx++; showWpItem(); }
 
 function wpRetry() {
   var item = wpList[wpIdx].item;
-  speak(item.word);
+  speak(item.word, item);
 }
 
 function wpBack() {
@@ -1100,7 +1133,7 @@ function switchPage(page) {
   if (page === 'stats') renderStats();
   if (page === 'wrongbook') renderWrongBook();
   if (page === 'dictation') { updateCollectionList(); initVoiceSettings(); }
-  if (page === 'voice') { initVoiceSettings(); populateTranslateSettings(); }
+  if (page === 'voice') { initVoiceSettings(); populateTranslateSettings(); populateTtsSettings(); }
   if (page === 'preview') { renderPreviewCollections(); buildPreviewList(); }
 }
 
@@ -1536,7 +1569,7 @@ function previewReadItem(idx) {
   document.querySelectorAll('.preview-item.reading').forEach(function (el) { el.classList.remove('reading'); });
   var el = document.getElementById('pv-' + idx);
   if (el) el.classList.add('reading');
-  speak(item.word);
+  speak(item.word, item);
   // 朗读结束后取消高亮（speak 无完成回调，用内容长度估算时长兜底）
   var est = item.word.length * 200 + 1600;
   setTimeout(function () { if (el) el.classList.remove('reading'); }, est);
@@ -1592,6 +1625,7 @@ function speakSequence(list, onAllDone, onItemStart) {
   var myToken = _speakToken;
   if (typeof window.speechSynthesis !== 'undefined') { try { window.speechSynthesis.cancel(); } catch (e) {} }
   _stopCloudAudio();
+  _stopBoundAudio();
   if (_stopLocalAudio) _stopLocalAudio();
   if (window.AndroidTTS && window.AndroidTTS.stop) { try { window.AndroidTTS.stop(); } catch (e) {} }
   if (_androidTtsEnd) { var _cb0 = _androidTtsEnd; _androidTtsEnd = null; try { _cb0(); } catch (e) {} }
@@ -1611,6 +1645,14 @@ function _pumpSeq(onItemStart) {
   if (onItemStart) onItemStart(item);
   var myToken = _seqActiveToken;
   var text = (item && typeof item === 'object' && item.word) ? item.word : (typeof item === 'string' ? item : '');
+  // 绑定音频优先：整条一次播完（不分语言段），失败则回退下方逐段引擎
+  if (item && typeof item === 'object' && item.audio && voiceSettings.ttsEnabled && _audioUrl(item.audio)) {
+    _speakBoundAudio(item, function () {
+      if (_seqActiveToken !== _speakToken) { _seqBusy = false; _seqList = []; _seqCb = null; return; }
+      _seqBusy = false; _pumpSeq(onItemStart);
+    }, myToken);
+    return;
+  }
   var runs = _splitByLang(text);
   var ri = 0;
   function nextRun() {
@@ -2152,7 +2194,7 @@ function readListItem(idx) {
     document.querySelectorAll('.word-item.reading').forEach(function (e) { e.classList.remove('reading'); });
     el.classList.add('reading');
   }
-  speak(w.word);
+  speak(w.word, w);
   var est = (w.type === 'en-sentence' ? w.word.length * 180 : w.word.length * 200) + 1400;
   setTimeout(function () { if (el) el.classList.remove('reading'); }, est);
 }
@@ -2423,6 +2465,7 @@ function saveWord() {
   saveData();
   closeAddModal();
   renderWordList();
+  autoGenAudioForRecent(); // 启用预生成音频时，异步为新词条补上音频
 }
 
 // ===== Dictation =====
@@ -2511,7 +2554,7 @@ function showDictItem() {
   // 课文手写：保留上次手写图作为返回修改时的参考
   hwRestoreImg = (prev && prev.hwImg) ? prev.hwImg : null;
   autoGrowInput();
-  if (item.type !== 'textbook') { speak(item.word); }
+  if (item.type !== 'textbook') { speak(item.word, item); }
   setTimeout(function() { hwOpen(); }, item.type === 'textbook' ? 300 : 1000);
 }
 
@@ -2582,14 +2625,18 @@ function saveDictDraft() {
 }
 
 function playCurrentAudio() {
-  if (dictIdx < dictList.length) speak(dictList[dictIdx].word);
+  if (dictIdx < dictList.length) { var it = dictList[dictIdx]; speak(it.word, it); }
 }
 
 
 
 // ---- 语音朗读：缓存 voices 并强力优先高质量（神经/在线）语音，解决英文发音生硬 ----
 var _cachedVoices = [];
-var voiceSettings = { rateEn: 0.9, rateZh: 0.9, voiceEn: '', voiceZh: '', engineEn: 'system', engineZh: 'system', piperVoiceEn: 'en_US-lessac-medium', engine: 'system', cloudEnabled: false, cloudRegion: '', cloudKey: '', cloudVoice: 'en-US-AriaNeural' };
+var voiceSettings = { rateEn: 0.9, rateZh: 0.9, voiceEn: '', voiceZh: '', engineEn: 'system', engineZh: 'system', piperVoiceEn: 'en_US-lessac-medium', engine: 'system', cloudEnabled: false, cloudRegion: '', cloudKey: '', cloudVoice: 'en-US-AriaNeural',
+  ttsEnabled: false, ttsBase: '', ttsVoiceZh: 'zh-CN-XiaoxiaoNeural', ttsVoiceEn: 'en-US-AriaNeural' }; // 预生成音频（edge-tts 服务）
+// 可选音色列表（与 tts_server.py 的 ALLOWED_VOICES 对应）
+var TTS_VOICES_ZH = ['zh-CN-XiaoxiaoNeural','zh-CN-XiaoyiNeural','zh-CN-YunyangNeural','zh-CN-YunxiNeural','zh-CN-liaoning-XiaobeiNeural','zh-CN-shaanxi-XiaoniNeural'];
+var TTS_VOICES_EN = ['en-US-AriaNeural','en-US-JennyNeural','en-US-GuyNeural','en-US-DavisNeural','en-US-SaraNeural','en-GB-SoniaNeural','en-GB-RyanNeural'];
 function loadVoiceSettings() {
   try {
     var s = JSON.parse(localStorage.getItem('dictation_voice_settings') || '{}');
@@ -2605,6 +2652,121 @@ function loadVoiceSettings() {
 }
 function saveVoiceSettings() {
   try { localStorage.setItem('dictation_voice_settings', JSON.stringify(voiceSettings)); } catch (e) {}
+}
+
+// ===== 预生成音频设置 =====
+function _fillVoiceSelect(sel, voices, current) {
+  if (!sel) return;
+  sel.innerHTML = voices.map(function (v) { return '<option value="' + v + '">' + v + '</option>'; }).join('');
+  sel.value = current;
+  if (!sel.value && voices.length) sel.value = voices[0];
+}
+function onTtsSettingChange() {
+  var e = document.getElementById('tts-enabled'); if (e) voiceSettings.ttsEnabled = !!e.checked;
+  var b = document.getElementById('tts-base'); if (b) voiceSettings.ttsBase = (b.value || '').trim();
+  var z = document.getElementById('tts-voice-zh'); if (z) voiceSettings.ttsVoiceZh = z.value;
+  var en = document.getElementById('tts-voice-en'); if (en) voiceSettings.ttsVoiceEn = en.value;
+}
+function populateTtsSettings() {
+  _fillVoiceSelect(document.getElementById('tts-voice-zh'), TTS_VOICES_ZH, voiceSettings.ttsVoiceZh);
+  _fillVoiceSelect(document.getElementById('tts-voice-en'), TTS_VOICES_EN, voiceSettings.ttsVoiceEn);
+  var e = document.getElementById('tts-enabled'); if (e) e.checked = !!voiceSettings.ttsEnabled;
+  var b = document.getElementById('tts-base'); if (b) b.value = voiceSettings.ttsBase || '';
+}
+function saveTtsSettingsFromUI() {
+  onTtsSettingChange();
+  saveVoiceSettings();
+  var st = document.getElementById('tts-status');
+  if (st) st.textContent = '已保存' + (voiceSettings.ttsEnabled ? '：预生成音频已启用' : '：预生成音频已关闭');
+}
+function testTtsService() {
+  var st = document.getElementById('tts-status');
+  var base = (document.getElementById('tts-base') || {}).value || '';
+  base = base.trim().replace(/\/+$/, '');
+  if (!base) { if (st) st.textContent = '⚠️ 请先填写 TTS 服务地址'; return; }
+  if (st) st.textContent = '正在连接…';
+  fetch(base + '/api/health').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (j) { if (st) st.textContent = '✅ 连接成功：' + (j.service || 'edge-tts') + ' 服务就绪'; })
+    .catch(function (e) { if (st) st.textContent = '❌ 连接失败：' + e.message + '（确认服务已启动、地址正确）'; });
+}
+
+// ===== 音频生成（词条 → edge-tts 服务 → 保存并绑定）=====
+function _wordLang(w) {
+  return (w && (w.type === 'en' || w.type === 'en-sentence')) ? 'en' : 'zh';
+}
+function _ttsReady() {
+  return voiceSettings.ttsEnabled && !!_ttsBase();
+}
+// 为单个词条生成音频并绑定；返回 Promise<string> 文件名
+function generateAudioForWord(w) {
+  if (!w || !w.word) return Promise.reject(new Error('empty'));
+  if (!_ttsReady()) return Promise.reject(new Error('tts not enabled'));
+  var lang = _wordLang(w);
+  var voice = lang === 'en' ? voiceSettings.ttsVoiceEn : voiceSettings.ttsVoiceZh;
+  return fetch(_ttsBase() + '/api/tts', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: w.word, lang: lang, voice: voice })
+  }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (j) {
+      if (!j.ok || !j.file) throw new Error(j.error || 'bad response');
+      w.audio = j.file;          // 绑定文件名到词条
+      return j.file;
+    });
+}
+// 保存词条后自动补生成（异步、静默，失败不影响录入）
+var _autoGenRunning = false;
+function autoGenAudioForRecent() {
+  if (!_ttsReady() || _autoGenRunning) return;
+  var targets = words.filter(function (w) { return w.word && !w.audio; });
+  if (!targets.length) return;
+  _autoGenRunning = true;
+  var i = 0, ok = 0;
+  function next() {
+    if (i >= targets.length) {
+      if (ok) saveData();
+      _autoGenRunning = false;
+      return;
+    }
+    generateAudioForWord(targets[i++]).then(function () { ok++; next(); }).catch(function () { next(); });
+  }
+  next();
+}
+
+// 批量生成：扫描无音频词条逐个生成，带进度、可中断、失败可重试
+var _batchTtsStop = false, _batchTtsRunning = false;
+function batchGenerateAudio() {
+  if (_batchTtsRunning) { showToast('正在生成中'); return; }
+  if (!_ttsReady()) { showToast('请先在「语音」页启用预生成音频并填服务地址'); return; }
+  var targets = words.filter(function (w) { return w.word && !w.audio; });
+  var st = document.getElementById('batch-tts-status');
+  if (!targets.length) { if (st) st.textContent = '✅ 所有词条都已有音频，无需生成。'; return; }
+  _batchTtsStop = false;
+  _batchTtsRunning = true;
+  var done = 0, ok = 0, failed = 0;
+  if (st) st.textContent = '正在生成 0/' + targets.length + '…';
+  function next() {
+    if (_batchTtsStop) {
+      saveData(); _batchTtsRunning = false;
+      if (st) st.textContent = '⏹ 已停止：成功 ' + ok + ' 条，失败 ' + failed + ' 条（已生成的音频已保存）';
+      renderWordList();
+      return;
+    }
+    if (done >= targets.length) {
+      saveData(); _batchTtsRunning = false;
+      if (st) st.textContent = '✅ 完成：成功 ' + ok + ' 条' + (failed ? '，失败 ' + failed + ' 条' : '') + (failed ? '。再点「批量生成语音」可重试失败项。' : '。');
+      renderWordList();
+      return;
+    }
+    var w = targets[done++];
+    if (st) st.textContent = '正在生成 ' + done + '/' + targets.length + '…';
+    generateAudioForWord(w).then(function () { ok++; next(); }).catch(function () { failed++; next(); });
+  }
+  next();
+}
+function stopBatchTts() {
+  _batchTtsStop = true;
+  var st = document.getElementById('batch-tts-status');
+  if (st && !_batchTtsRunning) st.textContent = '当前没有正在进行的生成任务。';
 }
 function _loadVoices() {
   try { _cachedVoices = window.speechSynthesis.getVoices() || []; } catch (e) { _cachedVoices = []; }
@@ -2779,7 +2941,45 @@ function _speakAndroid(text, lang, rate, done, token) {
   }
 }
 
-function speak(text) {
+// ===== 预生成音频（存 NAS / 本地 tts 服务，edge-tts 神经音色，无需 key）=====
+// 词条绑定 audio 字段（文件名）后，朗读优先播这段高质量音频；失败自动回退现有引擎。
+var _boundAudio = null;
+function _stopBoundAudio() {
+  if (_boundAudio) { try { _boundAudio.pause(); } catch (e) {} try { _boundAudio.src = ''; } catch (e) {} _boundAudio = null; }
+}
+function _ttsBase() {
+  return (voiceSettings.ttsBase || '').trim().replace(/\/+$/, '');
+}
+function _audioUrl(file) {
+  var base = _ttsBase();
+  if (!base || !file) return '';
+  // 兼容文件名与完整 URL
+  if (/^https?:\/\//i.test(file)) return file;
+  return base + '/audio/' + encodeURIComponent(file);
+}
+// 播放词条绑定音频；返回 true 表示已接管（调用方应停止后续引擎），false 表示没有/失败需回退
+function _speakBoundAudio(w, done, token) {
+  var file = w && w.audio;
+  var url = _audioUrl(file);
+  if (!url || !voiceSettings.ttsEnabled) { if (done) done(false); return false; }
+  var a = new Audio(url);
+  _boundAudio = a;
+  var settled = false;
+  function finish(ok) {
+    if (settled) return;
+    settled = true;
+    if (_boundAudio === a) _boundAudio = null;
+    if (done) done(ok);
+  }
+  a.onended = function () { finish(true); };
+  a.onerror = function () { finish(false); };
+  a.play().catch(function () { finish(false); });
+  // 超时兜底：卡住时回退，避免哑火（时长按文本长度估算）
+  setTimeout(function () { if (!settled) { try { a.pause(); } catch (e) {} finish(false); } }, Math.max(15000, (w.word || '').length * 500));
+  return true;
+}
+
+function speak(text, w) {
   if (!text) return;
   // —— 反复点击/重读保护：作废所有进行中的朗读，清空队列，立即停掉一切发声 ——
   // 否则每次点击都会往队列追加相同任务，离线引擎（Sherpa/Piper/云端）逐个执行 → 表现为"一直在朗读"。
@@ -2787,6 +2987,7 @@ function speak(text) {
   var myToken = _speakToken;
   if (typeof window.speechSynthesis !== 'undefined') { try { window.speechSynthesis.cancel(); } catch (e) {} }
   _stopCloudAudio();
+  _stopBoundAudio();
   if (_stopLocalAudio) _stopLocalAudio();
   if (window.AndroidTTS && window.AndroidTTS.stop) { try { window.AndroidTTS.stop(); } catch (e) {} }
   if (_androidTtsEnd) { var _cb0 = _androidTtsEnd; _androidTtsEnd = null; try { _cb0(); } catch (e) {} }
@@ -2807,9 +3008,16 @@ function speak(text) {
     });
     return;
   }
+  // 最高优先级：词条绑定了预生成音频（edge-tts 神经音色）就直接播放，失败自动回退下方引擎
+  if (w && w.audio && voiceSettings.ttsEnabled && _audioUrl(w.audio)) {
+    _speakBoundAudio(w, function (ok) {
+      if (!ok && myToken === _speakToken) speak(text); // 回退时不带 w，避免再次尝试同一音频
+    }, myToken);
+    return;
+  }
   var cloud = !!voiceSettings.cloudEnabled && !!voiceSettings.cloudRegion && !!voiceSettings.cloudKey;
   var needOffline = voiceSettings.engineEn === 'piper' || voiceSettings.engineEn === 'sherpa' || voiceSettings.engineZh === 'sherpa';
-  if (typeof window.speechSynthesis === 'undefined' && !cloud && !needOffline) return;
+  if (typeof window.speechSynthesis === 'undefined' && !cloud && !needOffline && !voiceSettings.ttsEnabled) return;
   _splitByLang(text).forEach(function (run) {
     var rate = run.cjk ? voiceSettings.rateZh : voiceSettings.rateEn;
     if (run.cjk) {
@@ -4284,6 +4492,7 @@ updateCollectionList();
 loadVoiceSettings();
 initVoiceSettings();
 populateTranslateSettings();
+populateTtsSettings();
 checkServeMode();
 
 // 本地语音模型需经 HTTP 加载：file:// 下 fetch 本地模型会被浏览器拦截

@@ -6,3 +6,6 @@ package-lock.json
 
 # 安卓构建产物（由 build_apk.sh 从零生成，含中间 APK/dex/class，勿入仓）
 android_build/build/
+
+# 预生成音频（运行时由 tts_server.py 生成，不入仓）
+audio/

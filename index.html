@@ -153,10 +153,10 @@ textarea{resize:vertical;min-height:80px}
 .stat-item .label{font-size:12px;color:var(--text2);margin-top:5px}
 .hw-overlay{position:fixed;inset:0;background:rgba(15,23,42,.5);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);z-index:300;display:none;align-items:center;justify-content:center;padding:16px}
 .hw-overlay.show{display:flex;animation:fadeIn .2s ease}
-.hw-box{background:var(--surface);border-radius:20px;padding:18px;width:95%;max-width:630px;box-shadow:var(--shadow-lg);animation:modalPop .26s cubic-bezier(.2,.8,.3,1.1) both}
+.hw-box{background:var(--surface);border-radius:20px;padding:18px;width:95%;max-width:630px;max-height:94vh;overflow-y:auto;box-shadow:var(--shadow-lg);animation:modalPop .26s cubic-bezier(.2,.8,.3,1.1) both}
 .hw-box h3{margin-bottom:14px;font-size:18px;font-weight:700}
-.hw-canvas-wrap{display:flex;flex-wrap:nowrap;gap:4px;background:var(--surface-2);border:2px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:12px;padding:8px;justify-content:center}
-.hw-canvas-wrap canvas{width:100%;display:block;touch-action:none}
+.hw-canvas-wrap{display:block;background:var(--surface-2);border:2px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:12px;padding:8px}
+.hw-canvas-wrap canvas{width:100%;display:block;touch-action:none;border-radius:8px;background:#fafafa}
 .hw-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .hw-btn{padding:9px 18px;border:none;border-radius:999px;font-size:14px;cursor:pointer;font-weight:600;transition:.2s;box-shadow:var(--shadow-sm)}
 .hw-btn:active{transform:translateY(1px)}
@@ -405,10 +405,12 @@ textarea{resize:vertical;min-height:80px}
     </div>
     <button id="hw-speak-btn" class="hw-btn hw-btn-outline" onclick="speak(dictList[dictIdx].word)" style="margin-bottom:8px" >🔊 重新朗读</button>
     <div class="hw-canvas-wrap" id="hw-canvas-wrap" ></div>
-    <div id="hw-pager" style="display:none;align-items:center;justify-content:center;gap:12px;margin-bottom:10px">
+    <div id="hw-pager" style="display:none;align-items:center;justify-content:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">
       <button class="hw-btn hw-btn-outline" onclick="hwPrevPage()">← 上一页</button>
       <span id="hw-pager-info" style="font-size:14px;color:var(--text2);min-width:48px;text-align:center">1 / 1</span>
       <button class="hw-btn hw-btn-outline" onclick="hwNextPage()">下一页 →</button>
+      <button class="hw-btn hw-btn-outline" onclick="hwAddPage()" title="再增加一页继续写" >＋ 加一页</button>
+      <button class="hw-btn hw-btn-outline" id="hw-del-page-btn" onclick="hwDeletePage()" style="display:none" title="删除当前页" >🗑 删本页</button>
     </div>
     <div id="hw-eraser-size" style="display:none;align-items:center;gap:10px;margin:10px 2px">
       <span style="font-size:13px;color:var(--text2);white-space:nowrap">橡皮大小</span>
@@ -3769,13 +3771,19 @@ function setHwEraserSize(v) {
   var lbl = document.getElementById('hw-eraser-size-val');
   if (lbl) lbl.textContent = hwEraserSize;
 }
+var HW_PAGE_HEIGHT = 280; // 统一手写画布高度（px）：所有题型都用同样大小的大画布，不再按字数/字母数计算
+function hwMakePage() {
+  // 创建一个大画布页：每页一个整块画布，写不下可「＋加一页」
+  var canvas = document.createElement('canvas');
+  canvas.style.cssText = 'width:100%;height:' + HW_PAGE_HEIGHT + 'px;border-radius:8px;touch-action:none';
+  return { nodes: [canvas], canvases: [canvas] };
+}
 function hwOpen() {
   if (dictIdx >= dictList.length) return;
   hwDisarmClear();
   hwDisarmCancel(); // 打开时复位取消按钮（避免上次 armed 残留）
   var item = dictList[dictIdx];
   var word = item.word;
-  var isLong = word.length > 6 || item.type === 'en-sentence';
   // 课文默写：隐藏朗读按钮
   var speakBtn = document.getElementById('hw-speak-btn');
   if (speakBtn) speakBtn.style.display = (item.type === 'textbook') ? 'none' : '';
@@ -3794,42 +3802,17 @@ function hwOpen() {
   }
   hwAllCanvases = [];
   hwPageIdx = 0;
-  hwMergeVertical = false;
-  if (item.type === 'textbook') {
-    // 课文默写：按段落分页，每页一个手写区，避免区域太小写不下
-    var paras = word.split('\n').map(function(s){return s.trim();}).filter(function(s){return s.length;});
-    if (paras.length === 0) paras = [word];
-    hwMergeVertical = true;
-    paras.forEach(function(p) {
-      var ch = p.length;
-      var h = 200;
-      if (ch > 150) h = 520; else if (ch > 80) h = 420; else if (ch > 40) h = 320; else if (ch > 20) h = 260;
-      var canvas = document.createElement('canvas');
-      canvas.style.cssText = 'width:100%;height:' + h + 'px;border-radius:8px;touch-action:none';
-      hwPages.push({ nodes: [canvas], canvases: [canvas] });
-      hwAllCanvases.push(canvas);
-    });
-  } else if (isLong || item.type === 'en-sentence') {
-    var canvasH = 220;
-    var canvas = document.createElement('canvas');
-    canvas.style.cssText = 'width:100%;height:' + canvasH + 'px;border-radius:8px;touch-action:none';
-    hwPages.push({ nodes: [canvas], canvases: [canvas] });
-    hwAllCanvases.push(canvas);
-  } else {
-    // 单词：逐字 cell（单页，不翻页）
-    var nodes = [], canvases = [];
-    for (var i = 0; i < word.length; i++) {
-      var cell = document.createElement('div');
-      cell.className = 'hw-cell';
-      cell.title = word[i];
-      var canvas = document.createElement('canvas');
-      canvas.style.cssText = 'width:100%;height:100%;display:block;touch-action:none';
-      cell.appendChild(canvas);
-      nodes.push(cell); canvases.push(canvas);
-    }
-    hwPages.push({ nodes: nodes, canvases: canvases });
-    hwAllCanvases = hwAllCanvases.concat(canvases);
-  }
+  hwMergeVertical = true; // 所有页纵向拼接（多页依次往下）
+  // 课文按段落预分多页（每段一页，统一大画布）；其余题型默认 1 页，不够可手动加页
+  var paras = (item.type === 'textbook')
+    ? (word.split('\n').map(function(s){return s.trim();}).filter(function(s){return s.length;}))
+    : [word];
+  if (!paras.length) paras = [word];
+  paras.forEach(function() {
+    var pg = hwMakePage();
+    hwPages.push(pg);
+    hwAllCanvases.push(pg.canvases[0]);
+  });
   updateHwPager();
   document.getElementById('hw-overlay').classList.add('show');
   renderHwPage(0);
@@ -3877,13 +3860,35 @@ function renderHwPage(idx) {
 function updateHwPager() {
   var pager = document.getElementById('hw-pager');
   if (!pager) return;
-  if (hwPages.length <= 1) { pager.style.display = 'none'; return; }
-  pager.style.display = 'flex';
-  document.getElementById('hw-pager-info').textContent = (hwPageIdx + 1) + ' / ' + hwPages.length;
+  pager.style.display = 'flex'; // 始终显示，保证单页时也能「＋加一页」
+  var info = document.getElementById('hw-pager-info');
+  if (info) info.textContent = (hwPageIdx + 1) + ' / ' + hwPages.length;
+  var prevBtn = pager.querySelector('[onclick="hwPrevPage()"]');
+  var nextBtn = pager.querySelector('[onclick="hwNextPage()"]');
+  if (prevBtn) prevBtn.style.display = hwPages.length > 1 ? '' : 'none';
+  if (nextBtn) nextBtn.style.display = hwPages.length > 1 ? '' : 'none';
+  var delBtn = document.getElementById('hw-del-page-btn');
+  if (delBtn) delBtn.style.display = hwPages.length > 1 ? '' : 'none';
 }
 
 function hwPrevPage() { if (hwPageIdx > 0) renderHwPage(hwPageIdx - 1); }
 function hwNextPage() { if (hwPageIdx < hwPages.length - 1) renderHwPage(hwPageIdx + 1); }
+function hwAddPage() {
+  var pg = hwMakePage();
+  hwPages.push(pg);
+  hwAllCanvases.push(pg.canvases[0]);
+  renderHwPage(hwPages.length - 1); // 跳到新页直接写
+}
+function hwDeletePage() {
+  if (hwPages.length <= 1) return; // 至少保留一页
+  var idx = hwPageIdx;
+  var removed = hwPages[idx];
+  var k = hwAllCanvases.indexOf(removed.canvases[0]);
+  if (k >= 0) hwAllCanvases.splice(k, 1);
+  hwPages.splice(idx, 1);
+  var newIdx = Math.min(idx, hwPages.length - 1);
+  renderHwPage(newIdx);
+}
 
 function bindHwCanvas(canvas, ctx) {
   var drawing = false, lx = 0, ly = 0;

@@ -57,7 +57,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .page.active{display:block}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px;margin-bottom:14px;box-shadow:var(--shadow);transition:box-shadow .2s}
 .card:hover{box-shadow:var(--shadow-lg)}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 22px;border:none;border-radius:999px;font-size:15px;font-weight:600;cursor:pointer;transition:transform .12s,box-shadow .2s,background .2s;box-shadow:var(--shadow-sm)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:8px 14px;border:none;border-radius:999px;font-size:14px;font-weight:600;cursor:pointer;transition:transform .12s,box-shadow .2s,background .2s;box-shadow:var(--shadow-sm)}
 .btn:active{transform:translateY(1px) scale(.99)}
 .btn-primary{background:linear-gradient(135deg,var(--primary),var(--primary-light));color:#fff;box-shadow:0 6px 16px rgba(21,101,192,.28)}
 .btn-primary:active{background:linear-gradient(135deg,var(--primary-dark),var(--primary))}
@@ -70,6 +70,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .btn-danger-outline{background:#fff;border:2px solid var(--danger);color:var(--danger);box-shadow:none}
 .btn-danger-outline:active{background:#ffebee}
 .btn-sm{padding:7px 16px;font-size:13px}
+.btn-xs{padding:6px 10px;font-size:12px;gap:4px;box-shadow:none}
+.word-toolbar{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px}
 .btn-block{width:100%}
 input,textarea,select{width:100%;padding:11px 14px;border:2px solid var(--border);border-radius:var(--radius-sm);font-size:15px;outline:none;transition:border-color .2s,box-shadow .2s;font-family:inherit;background:#fff;color:var(--text)}
 input:focus,textarea:focus,select:focus{border-color:var(--primary);box-shadow:var(--ring);outline:none}
@@ -241,25 +243,20 @@ textarea{resize:vertical;min-height:80px}
   <div style="margin-bottom:12px" >
     <input id="word-search" type="search" placeholder="🔍 搜索词语或集合名…" oninput="onWordSearch()" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:14px;box-sizing:border-box" >
   </div>
-  <div style="display:flex;gap:8px;margin-bottom:12px" >
-    <button class="btn btn-primary" style="flex:1" onclick="showAddModal('manual')" >+ 添加词语</button>
-    <button class="btn btn-accent" style="flex:1" onclick="showAddModal('photo')" >📷 拍照添加</button>
-  </div>
-  <div style="display:flex;gap:8px;margin-bottom:12px" >
-    <button class="btn btn-outline btn-sm" style="flex:1" onclick="exportWords()" >📤 导出数据</button>
-    <button class="btn btn-outline btn-sm" style="flex:1" onclick="document.getElementById('import-file-input').click()" >📥 导入数据</button>
+  <!-- 工具条：紧凑排列，操作按钮收进一行，避免大按钮占满屏幕 -->
+  <div class="word-toolbar" >
+    <button class="btn btn-primary btn-xs" onclick="showAddModal('manual')" >✚ 添加</button>
+    <button class="btn btn-accent btn-xs" onclick="showAddModal('photo')" >📷 拍照</button>
+    <button class="btn btn-outline btn-xs" onclick="exportWords()" >📤 导出</button>
+    <button class="btn btn-outline btn-xs" onclick="document.getElementById('import-file-input').click()" >📥 导入</button>
     <input type="file" id="import-file-input" accept=".json" style="display:none" onchange="importWords(event)" >
+    <button class="btn btn-outline btn-xs" onclick="batchTranslateMeanings()" title="给历史英文条目批量补中文释义" >🌐 补中文</button>
+    <button class="btn btn-outline btn-xs" onclick="clearAutoMeanings()" title="清除自动翻译的中文" >↩️ 清中文</button>
+    <button class="btn btn-outline btn-xs" id="batch-tts-btn" onclick="batchGenerateAudio()" title="给没音频的词条批量生成语音" >🎙️ 生成语音</button>
+    <button class="btn btn-outline btn-xs" onclick="stopBatchTts()" title="停止批量生成" >⏹</button>
   </div>
-  <div style="display:flex;gap:8px;margin-bottom:8px" >
-    <button class="btn btn-outline btn-sm" style="flex:2" onclick="batchTranslateMeanings()" >🌐 批量补中文（历史英文）</button>
-    <button class="btn btn-outline btn-sm" style="flex:1" onclick="clearAutoMeanings()" >↩️ 清除自动翻译</button>
-  </div>
-  <div id="batch-translate-status" style="font-size:12px;color:var(--text2);margin-bottom:12px;line-height:1.6" >已添加的英语单词 / 句子，中文会自动补上并保存；也可点上方按钮一次性批量补全。</div>
-  <div style="display:flex;gap:8px;margin-bottom:8px" >
-    <button class="btn btn-outline btn-sm" style="flex:2" id="batch-tts-btn" onclick="batchGenerateAudio()" >🎙️ 批量生成语音</button>
-    <button class="btn btn-outline btn-sm" style="flex:1" onclick="stopBatchTts()" >⏹ 停止</button>
-  </div>
-  <div id="batch-tts-status" style="font-size:12px;color:var(--text2);margin-bottom:12px;line-height:1.6" >为已录入但还没有音频的词条生成高质量语音并绑定；需先在「语音」页启用预生成音频并填好服务地址。</div>
+  <div id="batch-translate-status" style="font-size:11px;color:var(--text2);margin:2px 0 0;line-height:1.4" ></div>
+  <div id="batch-tts-status" style="font-size:11px;color:var(--text2);margin:2px 0 8px;line-height:1.4" ></div>
   <div id="word-list" style="padding-bottom:70px" ></div>
 </div>
 
@@ -293,8 +290,7 @@ textarea{resize:vertical;min-height:80px}
       <button class="btn btn-primary btn-block" onclick="startDictation()" >开始默写</button>
     </div>
     <div class="card" style="margin-top:12px;text-align:center" >
-      <div style="font-size:13px;color:var(--text2);margin-bottom:10px" >中英文离线语音引擎、语速、音色与云端语音，已移至独立设置页</div>
-      <button class="btn btn-primary btn-block" onclick="switchPage('voice')" >🎧 打开语音与朗读设置</button>
+      <button class="btn btn-outline btn-sm" onclick="switchPage('voice')" >🎧 语音与朗读设置</button>
     </div>
   </div>
   <div id="dictation-play" style="display:none" >
@@ -326,10 +322,10 @@ textarea{resize:vertical;min-height:80px}
       <div id="result-review" ></div>
     </div>
     <div class="result-btns" style="margin-top:12px" >
-      <button class="btn btn-primary" onclick="startWrongPractice()" >📝 订正错题</button>
-      <button class="btn btn-accent" onclick="startCopyPractice()" >✍️ 抄写练习</button>
+      <button class="btn btn-primary btn-sm" onclick="startWrongPractice()" >📝 订正错题</button>
+      <button class="btn btn-accent btn-sm" onclick="startCopyPractice()" >✍️ 抄写练习</button>
+      <button class="btn btn-outline btn-sm" onclick="resetDictation()" >返回</button>
     </div>
-    <button class="btn btn-outline btn-block" onclick="resetDictation()" style="margin-top:12px" >返回</button>
   </div>
   <div id="dictation-review" style="display:none" >
     <div class="card" >
@@ -337,8 +333,8 @@ textarea{resize:vertical;min-height:80px}
       <p style="font-size:13px;color:var(--text2);margin-bottom:12px">提交前可逐题检查，发现错误点「修改」返回重做。</p>
       <div id="review-all-list"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-        <button class="btn btn-primary btn-block" onclick="confirmReviewSubmit()">确认提交</button>
-        <button class="btn btn-outline" onclick="backToDictationFromReview()" style="flex:1">继续答题</button>
+        <button class="btn btn-outline btn-sm" style="flex:1" onclick="backToDictationFromReview()">继续答题</button>
+        <button class="btn btn-primary btn-sm" style="flex:1" onclick="confirmReviewSubmit()">确认提交</button>
       </div>
     </div>
   </div>
@@ -453,8 +449,8 @@ textarea{resize:vertical;min-height:80px}
     <p id="wrongbook-empty" style="color:var(--text2);display:none">还没有错题，太棒了！继续保持～</p>
     <div id="wrongbook-list"></div>
     <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
-      <button class="btn btn-primary" onclick="startWrongBookPractice()">开始错题练习</button>
-      <button class="btn btn-outline" onclick="clearWrongBook()">清空错题集</button>
+      <button class="btn btn-primary btn-sm" onclick="startWrongBookPractice()">开始错题练习</button>
+      <button class="btn btn-outline btn-sm" onclick="clearWrongBook()">清空错题集</button>
     </div>
   </div>
 </div>

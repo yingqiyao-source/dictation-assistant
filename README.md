@@ -151,9 +151,12 @@ python3 tts_server.py --port 8765 --dir ./audio
 
 **更新应用**：覆盖 `/share/Download/dictation-app-v2/index.html` 后在 Container Station 重启 `dictation-v2`。
 
-**tts 服务现状**：NAS 上的 tts 容器因 pip install 联网问题未稳定运行，临时用本机服务（应用「语音」页填 `http://<电脑IP>:8765`）；`nginx-root-with-proxy.conf` 已备好同源反代配置，待 tts 容器解决后启用。
+**tts 服务（已跑通）**：`http://<NAS_IP>:8765/`，应用「语音」页服务地址填这个。容器联网装 edge-tts 失败的解法：本机 `pip download --platform musllinux_1_2_x86_64 --python-version 3.13 --implementation cp --abi cp313 --only-binary=:all: -d wheels-musl 'edge-tts>=7.3.1'` 下载 wheel，挂载进容器 `pip install --no-index --find-links=/wheels edge-tts` 离线安装（见 `docker-compose-tts.yaml`）。这样容器完全不用联网。跨域已验证（tts_server 带 CORS + CORP 头）。
 
 ## 📌 更新日志 (Changelog)
+
+### v1.0.52（2026-12-22）
+- **TTS 服务上 NAS 成功**：`http://<NAS_IP>:8765/`，edge-tts 神经语音无需 key。容器联网装包失败的解法 = 本机下载 musllinux wheel（`wheels-musl/`）+ 离线安装，容器零联网。端到端验证：单条/批量/自动补生成/跨域播放全通过，console 零错误。新增 `docker-compose-tts.yaml`。
 
 ### v1.0.51（2026-12-22）
 - **QNAP NAS 部署成功**：静态站跑在 `http://<NAS_IP>:5079/`，全资源 200 验证通过；PWA 可添加到主屏幕。

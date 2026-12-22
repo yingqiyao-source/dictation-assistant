@@ -9,3 +9,10 @@ android_build/build/
 
 # 预生成音频（运行时由 tts_server.py 生成，不入仓）
 audio/
+
+# TTS 离线依赖包（可重新下载，见 README；NAS 部署时单独传输）
+wheels/
+wheels-musl/
+
+# OCI→Docker 镜像格式转换脚本的产物
+*.tar

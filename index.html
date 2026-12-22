@@ -95,14 +95,17 @@ textarea{resize:vertical;min-height:80px}
 .collection-parent > .collection-group > .collection-header{background:#e6f0fd}
 .collection-parent > .collection-group > .collection-header .coll-name{color:var(--primary)}
 .collection-parent > .collection-body > .collection-group > .collection-header{background:#eef3ff}
-.word-item{display:flex;align-items:center;justify-content:space-between;padding:13px 10px;border-radius:12px;transition:.2s;border-bottom:1px solid #f1f4f9}
-.word-item:last-child{border-bottom:none}
-.word-item.selected{background:var(--surface-2);border-left:4px solid var(--primary);box-shadow:inset 0 0 0 1px #d6e4f7}
-.word-item.reading{border-left:4px solid var(--primary);background:#eef4ff}
-.word-item .word-info{flex:1;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.word-item .word-text{font-size:17px;font-weight:600;color:var(--text)}
-.word-cb{width:22px;height:22px;accent-color:var(--primary);cursor:pointer;flex-shrink:0}
-.word-item .actions{display:flex;gap:8px}
+/* 词语网格：一行多个紧凑卡片，减少滚动（原为每词独占一整行） */
+.word-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:8px 0}
+.word-item{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:10px 10px 8px;border-radius:12px;transition:.15s;border:1px solid var(--border);background:var(--surface);min-width:0}
+.word-item.selected{background:var(--surface-2);border:2px solid var(--primary);box-shadow:0 2px 8px rgba(21,101,192,.15)}
+.word-item.reading{border:2px solid var(--primary);background:#eef4ff}
+.word-item .word-info{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0}
+.word-item .word-text{font-size:16px;font-weight:600;color:var(--text);line-height:1.35;overflow-wrap:anywhere}
+.word-cb{position:absolute;top:8px;right:8px;width:20px;height:20px;accent-color:var(--primary);cursor:pointer;z-index:2}
+.word-item .actions{display:flex;gap:4px;justify-content:flex-end;border-top:1px dashed var(--border);padding-top:6px}
+.word-item .actions .icon-btn{width:28px;height:28px;font-size:14px}
+.word-item .tag{font-size:11px;padding:2px 7px}
 .icon-btn{width:34px;height:34px;border:none;background:var(--surface-2);border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:16px;transition:.2s}
 .icon-btn:hover{background:#e9eef5}
 .icon-btn:active{background:#dde4ee}
@@ -713,6 +716,8 @@ function onBatchCollChange(sel) {
     sel.value = '';
     if (selectedWordIndices.size === 0) { updateBatchBar(); return; }
     openCollEdit('移动到新集合', '', function(finalPath) {
+      var n = selectedWordIndices.size;
+      if (!confirm('将选中的 ' + n + ' 个词语移动到「' + finalPath + '」？')) return;
       selectedWordIndices.forEach(function(i){ if (words[i]) words[i].collection = finalPath; });
       saveData();
       sel.value = '';
@@ -723,13 +728,18 @@ function onBatchCollChange(sel) {
       selectedWordIndices.clear();
       updateBatchBar();
       renderWordList();
+      showToast('已移动 ' + n + ' 个词语到「' + finalPath + '」');
     });
     return;
   }
   sel.setAttribute('data-last-value', sel.value);
   if (selectedWordIndices.size === 0) return;
   var newColl = sel.value;
-  selectedWordIndices.forEach(function(idx) {
+  var n = selectedWordIndices.size;
+  if (!confirm('将选中的 ' + n + ' 个词语移动到「' + newColl + '」？')) { sel.value = ''; return; }
+  var idxs = Array.from(selectedWordIndices);
+  selectedWordIndices.clear();
+  idxs.forEach(function(idx) {
     if (words[idx]) words[idx].collection = newColl;
   });
   saveData();
@@ -738,9 +748,9 @@ function onBatchCollChange(sel) {
     Object.keys(words.reduce(function(s, w) { if (w.collection) s[w.collection]=true; return s; }, {})).sort().map(function(c) {
       return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>';
     }).join('') + '<option value="__new__">+ 新建集合</option>';
-  selectedWordIndices.clear();
   updateBatchBar();
   renderWordList();
+  showToast('已移动 ' + n + ' 个词语到「' + newColl + '」');
 }
 
 function deleteSelectedWords() {
@@ -2041,7 +2051,7 @@ function renderWordList() {
         '</div>' +
         '<div class="collection-body" style="display:' + (isCollapsed ? 'none' : 'block') + '">' +
           renderLevel(child.children || {}, depth + 1) +
-          child.items.map(function(w) { return renderWordItem(w, depth + 1); }).join('') +
+          '<div class="word-grid">' + child.items.map(function(w) { return renderWordItem(w, depth); }).join('') + '</div>' +
         '</div></div>';
     });
     return out;
@@ -2066,7 +2076,7 @@ function renderWordList() {
         '<span class="coll-expand" id="ub-expand">收起</span>' +
       '</div>' +
       '<div class="collection-body" id="ub-body">' +
-        ungroupedItems.map(function(w) { return renderWordItem(w, 1); }).join('') +
+        '<div class="word-grid">' + ungroupedItems.map(function(w) { return renderWordItem(w, 0); }).join('') + '</div>' +
       '</div></div>';
   }
 
@@ -2157,7 +2167,6 @@ function renderWordItem(w, depth) {
   var typeStr = w.type === 'cn' ? '语文' : (w.type === 'en' ? '英语' : (w.type === 'en-sentence' ? '英语句子' : '课文默写'));
   var tagCls = w.type === 'cn' ? 'tag-cn' : (w.type === 'textbook' ? 'tag-textbook' : 'tag-en');
   var checked = selectedWordIndices.has(realIdx) ? 'checked' : '';
-  var indentStyle = depth > 0 ? 'margin-left:' + (depth * 10) + 'px' : '';
   // 英语内容（单词或句子）：含多个单词时可逐词点击朗读；其余类型按原样展示
   var wordTextHtml;
   if (w.type === 'en' || w.type === 'en-sentence') {
@@ -2168,17 +2177,19 @@ function renderWordItem(w, depth) {
   } else {
     wordTextHtml = escapeHtml(w.type === 'textbook' ? (w.title || w.word) : w.word);
   }
-  return '<div class="word-item ' + (checked ? 'selected' : '') + '" id="wi-' + realIdx + '" style="' + indentStyle + '">' +
+  return '<div class="word-item ' + (checked ? 'selected' : '') + '" id="wi-' + realIdx + '">' +
     '<input type="checkbox" class="word-cb" data-idx="' + realIdx + '" ' + checked + ' onchange="onWordCheck(this)">' +
     '<div class="word-info">' +
       '<div class="word-text">' + wordTextHtml + '</div>' +
-      '<span class="tag ' + tagCls + '">' + typeStr + '</span>' +
-      (w.type === 'en-sentence' ? '<span class="tag tag-en-sentence">句子</span>' : '') +
-      (w.type === 'textbook' ? '<span class="tag tag-textbook" style="font-size:11px">课文</span>' : '') +
-      (w.collection ? '<span class="tag tag-collection" style="cursor:pointer" onclick="changeCollection(' + realIdx + ')">' + escapeHtml(w.collection) + '</span>' : '') +
+      '<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' +
+        '<span class="tag ' + tagCls + '">' + typeStr + '</span>' +
+        (w.type === 'en-sentence' ? '<span class="tag tag-en-sentence">句子</span>' : '') +
+        (w.type === 'textbook' ? '<span class="tag tag-textbook" style="font-size:11px">课文</span>' : '') +
+      '</div>' +
     '</div>' +
     '<div class="actions">' +
       '<button class="icon-btn" title="朗读" onclick="event.stopPropagation();readListItem(' + realIdx + ')">🔊</button>' +
+      '<button class="icon-btn" title="移动集合" onclick="event.stopPropagation();changeCollection(' + realIdx + ')">📁</button>' +
       '<button class="icon-btn" title="修改" onclick="event.stopPropagation();editWord(' + realIdx + ')">✏️</button>' +
       '<button class="icon-btn danger" title="删除" onclick="event.stopPropagation();deleteWord(' + realIdx + ')">🗑️</button>' +
     '</div>' +
@@ -2695,7 +2706,8 @@ function _wordLang(w) {
   return (w && (w.type === 'en' || w.type === 'en-sentence')) ? 'en' : 'zh';
 }
 function _ttsReady() {
-  return voiceSettings.ttsEnabled && !!_ttsBase();
+  // 同源部署（nginx 反代 /api /audio）时 ttsBase 留空即可
+  return !!voiceSettings.ttsEnabled;
 }
 // 为单个词条生成音频并绑定；返回 Promise<string> 文件名
 function generateAudioForWord(w) {
@@ -2951,10 +2963,11 @@ function _ttsBase() {
   return (voiceSettings.ttsBase || '').trim().replace(/\/+$/, '');
 }
 function _audioUrl(file) {
-  var base = _ttsBase();
-  if (!base || !file) return '';
+  if (!file) return '';
   // 兼容文件名与完整 URL
   if (/^https?:\/\//i.test(file)) return file;
+  var base = _ttsBase();
+  // 同源部署（nginx 反代 /api 与 /audio）时 base 留空，直接用相对路径
   return base + '/audio/' + encodeURIComponent(file);
 }
 // 播放词条绑定音频；返回 true 表示已接管（调用方应停止后续引擎），false 表示没有/失败需回退

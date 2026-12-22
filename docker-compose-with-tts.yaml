@@ -1,0 +1,20 @@
+services:
+  dictation:
+    image: docker.1ms.run/library/nginx:alpine
+    container_name: dictation-assistant-v2
+    ports:
+      - "5079:80"
+    volumes:
+      - /share/Download/dictation-app-v2:/usr/share/nginx/html:ro
+      - /share/Download/dictation-app-v2/nginx-root-with-proxy.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - tts
+    restart: unless-stopped
+  tts:
+    image: docker.1ms.run/library/python:3.13-alpine
+    container_name: dictation-tts-v2
+    command: sh -c "pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple edge-tts && python /app/tts_server.py --port 8765 --dir /app/audio"
+    volumes:
+      - /share/Download/dictation-app-v2/tts_server.py:/app/tts_server.py:ro
+      - /share/Download/dictation-app-v2/audio:/app/audio
+    restart: unless-stopped

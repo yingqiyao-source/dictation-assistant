@@ -139,7 +139,26 @@ python3 tts_server.py --port 8765 --dir ./audio
 
 > ⚠️ 音频文件不进 git（`.gitignore` 已排除 `audio/`），部署时需保证 NAS 上该目录可写。第二阶段将把 tts 服务并入 NAS Docker（与同步 API 同容器），并把 `/api` 与 `/audio` 反代到同源，彻底消除跨域问题。
 
+## 🖥️ NAS 部署（QNAP · 已实测）
+
+**访问地址**：`http://<NAS_IP>:5079/`（5077/5078 被 QNAP 自带服务占用）。手机浏览器打开后「添加到主屏幕」即 PWA。
+
+**目录**：网站文件放 `/share/Download/dictation-app-v2`（`index.html` + `vendor/` + `models/` + `nginx-root.conf`）。Container Station → 应用程序 → 创建 → 粘贴 `docker-compose.yml` 内容。
+
+**两个必须知道的坑**（QNAP 特有）：
+1. **镜像拉不下来**：QNAP 连不上 Docker Hub。在「映像 → 提取 → 高级模式」填 `docker.1ms.run/library/nginx:alpine` 拉取（毫秒源可用；轩辕源实测失败）。
+2. **403 Forbidden**：nginx worker 默认以 `nginx` 用户运行，QNAP 的 ACL 阻止该用户读挂载文件（即使目录 777、文件 644，`wc` 能读但 nginx 报 Permission denied）。**解法**：挂载 `nginx-root.conf` 到 `/etc/nginx/nginx.conf`，其中写 `user root;`——worker 以 root 运行即可读。
+
+**更新应用**：覆盖 `/share/Download/dictation-app-v2/index.html` 后在 Container Station 重启 `dictation-v2`。
+
+**tts 服务现状**：NAS 上的 tts 容器因 pip install 联网问题未稳定运行，临时用本机服务（应用「语音」页填 `http://<电脑IP>:8765`）；`nginx-root-with-proxy.conf` 已备好同源反代配置，待 tts 容器解决后启用。
+
 ## 📌 更新日志 (Changelog)
+
+### v1.0.51（2026-12-22）
+- **QNAP NAS 部署成功**：静态站跑在 `http://<NAS_IP>:5079/`，全资源 200 验证通过；PWA 可添加到主屏幕。
+  - 新增 `nginx-root.conf`（`user root;` 解决 QNAP ACL 导致的 nginx 403）、`nginx-root-with-proxy.conf`（含 tts 反代，备用）、`docker-compose-with-tts.yaml`（双服务配置，备用）。
+  - `docker-compose.yml` 改为已验证的单服务版，镜像源 `docker.1ms.run`。
 
 ### v1.0.50（2026-12-21）
 - **预生成音频（第一阶段·本机验证）**：录入时可用 edge-tts 神经语音生成音频并绑定词条，朗读优先播放，失败自动回退。无需 API key。

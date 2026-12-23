@@ -82,11 +82,32 @@ def read_data():
 
 
 def write_data(words, history, updated):
-    """原子写入词库，避免并发写导致文件损坏。"""
+    """原子写入词库；写前把旧版本留一份备份，防止误覆盖。"""
     path = data_file()
     payload = {"words": words, "history": history, "updated": updated}
     with _data_lock:
         os.makedirs(DATA_DIR, exist_ok=True)
+        # 内容与旧版不同才备份，保留最近 20 份
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    old = f.read()
+                new = json.dumps(payload, ensure_ascii=False)
+                if old != new:
+                    bdir = os.path.join(DATA_DIR, "backups")
+                    os.makedirs(bdir, exist_ok=True)
+                    bpath = os.path.join(bdir, "words-%d.json" % int(time.time() * 1000))
+                    with open(bpath, "w", encoding="utf-8") as f:
+                        f.write(old)
+                    keep = sorted(os.listdir(bdir))[-20:]
+                    for name in os.listdir(bdir):
+                        if name not in keep:
+                            try:
+                                os.remove(os.path.join(bdir, name))
+                            except OSError:
+                                pass
+            except Exception as e:
+                print("[data] 备份失败: %s" % e, file=sys.stderr)
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False)

@@ -82,6 +82,7 @@ textarea{resize:vertical;min-height:80px}
 .tag-en-sentence{background:#E6F4EA;color:#2E7D32}
 .tag-textbook{background:#FFF8E1;color:#F57C00}
 .tag-collection{background:#f1e7ff;color:#6b21a8;font-size:11px;margin-left:4px;border-radius:999px}
+.tag-audio{background:#e6f4ea;color:#2e7d32;font-size:11px;padding:2px 6px;line-height:1.2}
 .collection-group{margin-bottom:8px;width:100%;box-sizing:border-box}
 .collection-header{display:flex;align-items:center;padding:12px 12px;background:var(--surface-2);border-radius:12px;cursor:pointer;transition:.2s;user-select:none;border:1px solid transparent}
 .collection-header:active{background:#e6edf7}
@@ -407,7 +408,7 @@ textarea{resize:vertical;min-height:80px}
       <div style="font-size:12px;color:var(--text2)">上次手写（可参考后重新书写覆盖）：</div>
       <img id="hw-restore-img" src="" style="max-width:100%;max-height:160px;border:1px solid #ccc;border-radius:6px;margin-top:4px;background:#fafafa">
     </div>
-    <button id="hw-speak-btn" class="hw-btn hw-btn-outline" onclick="speak(dictList[dictIdx].word)" style="margin-bottom:8px" >🔊 重新朗读</button>
+    <button id="hw-speak-btn" class="hw-btn hw-btn-outline" onclick="speak(dictList[dictIdx].word, dictList[dictIdx])" style="margin-bottom:8px" >🔊 重新朗读</button>
     <div class="hw-canvas-wrap" id="hw-canvas-wrap" ></div>
     <div id="hw-pager" style="display:none;align-items:center;justify-content:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">
       <button class="hw-btn hw-btn-outline" onclick="hwPrevPage()">← 上一页</button>
@@ -1110,9 +1111,68 @@ function moveSelectedToCollection(){
 }
 
 
-function saveData() {
+// ===== 数据持久化：NAS 优先 + localStorage 本地缓存兜底 =====
+// 词库不再只依赖浏览器缓存（清缓存/换设备会丢）；配了 NAS 服务地址就自动同步到 NAS 文件。
+var _dataSyncReady = false;
+var _dataPushTimer = null;
+var _dataSyncFailedNotified = false;
+
+function _dataBase() {
+  if (typeof voiceSettings === 'undefined') return '';
+  return (voiceSettings.ttsBase || '').trim().replace(/\/+$/, '');
+}
+function saveDataLocalOnly() {
   localStorage.setItem('dictation_words', JSON.stringify(words));
   localStorage.setItem('dictation_history', JSON.stringify(history));
+  localStorage.setItem('dictation_updated', String(Date.now()));
+}
+function pushDataToServer() {
+  var base = _dataBase();
+  if (!_dataSyncReady || !base) return;
+  if (_dataPushTimer) clearTimeout(_dataPushTimer);
+  _dataPushTimer = setTimeout(function () {
+    _dataPushTimer = null;
+    fetch(base + '/api/data', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ words: words, history: history, updated: Date.now() })
+    }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (j) { if (!j.ok) throw new Error(j.error || 'save failed'); _dataSyncFailedNotified = false; })
+      .catch(function () {
+        if (!_dataSyncFailedNotified) { _dataSyncFailedNotified = true; showToast('⚠️ 词库已存本机，但同步到 NAS 失败'); }
+      });
+  }, 250);
+}
+function saveData() {
+  saveDataLocalOnly();
+  pushDataToServer();
+}
+// 启动时从 NAS 拉取词库；NAS 数据较新则覆盖本机，本机有数据而 NAS 为空则迁移上去
+function pullDataFromServer() {
+  var base = _dataBase();
+  if (!base) return Promise.resolve(false);
+  return fetch(base + '/api/data').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (j) {
+      if (!j.ok) throw new Error(j.error || 'read failed');
+      _dataSyncReady = true;
+      _dataSyncFailedNotified = false;
+      var sWords = Array.isArray(j.words) ? j.words : [];
+      var sHistory = Array.isArray(j.history) ? j.history : [];
+      var sUpdated = j.updated || 0;
+      var lUpdated = parseInt(localStorage.getItem('dictation_updated') || '0', 10) || 0;
+      var hasLocal = words.length > 0 || history.length > 0;
+      var hasServer = sWords.length > 0 || sHistory.length > 0;
+      if (hasServer && (!hasLocal || sUpdated > lUpdated)) {
+        words = sWords;
+        history = sHistory;
+        saveDataLocalOnly();
+        renderWordList();
+        updateCollectionList();
+        if (typeof renderStats === 'function') renderStats();
+        return true;
+      }
+      if (!hasServer && hasLocal) pushDataToServer(); // 首次把本机旧词库迁移到 NAS
+      return false;
+    }).catch(function () { return false; });
 }
 
 function showToast(msg) {
@@ -2181,6 +2241,7 @@ function renderWordItem(w, depth) {
         '<span class="tag ' + tagCls + '">' + typeStr + '</span>' +
         (w.type === 'en-sentence' ? '<span class="tag tag-en-sentence">句子</span>' : '') +
         (w.type === 'textbook' ? '<span class="tag tag-textbook" style="font-size:11px">课文</span>' : '') +
+        (w.audio ? '<span class="tag tag-audio" title="已关联语音">' + '🎙️' + '</span>' : '') +
       '</div>' +
     '</div>' +
     '<div class="actions">' +
@@ -2408,22 +2469,46 @@ function saveWord() {
   }
   // 修改模式：替换已有词语（单条，忽略批量）
   if (editWordIdx >= 0) {
+    var oldW = words[editWordIdx] || {};
     var eType = typeEl.value;
     var eColl = collEl.value.trim();
     var eWord = wordEl.value.trim();
+    var newW;
     if (eType === 'textbook') {
-      var eContent = (document.getElementById('add-textbook-content') || {}).value || '';
-      if (!eWord && !eContent.trim()) { alert('请输入课文标题或内容'); return; }
-      words[editWordIdx] = { word: (eContent.trim() || eWord), title: (eWord || '未命名'), type: 'textbook', collection: eColl };
+      var eContent = ((document.getElementById('add-textbook-content') || {}).value || '').trim();
+      if (!eWord && !eContent) { alert('请输入课文标题或内容'); return; }
+      newW = { word: (eContent || eWord), title: (eWord || '未命名'), type: 'textbook', collection: eColl };
     } else {
       if (!eWord) { alert('请输入内容'); return; }
       var eMeaning = (document.getElementById('add-meaning') || {}).value || '';
-      words[editWordIdx] = { word: eWord, type: eType, collection: eColl, meaning: eMeaning };
+      newW = { word: eWord, type: eType, collection: eColl, meaning: eMeaning };
     }
+    // 内容或类型变了：旧音频不再匹配，清空绑定并异步重新生成（保持内容与语音一致）
+    var contentChanged = (newW.word !== oldW.word) || (newW.type !== oldW.type);
+    if (!contentChanged) {
+      newW.audio = oldW.audio;                       // 未变则保留已生成语音
+      if (oldW.meaningAuto) newW.meaningAuto = true;
+    } else {
+      delete newW.audio;
+    }
+    words[editWordIdx] = newW;
     editWordIdx = -1;
     saveData();
     closeAddModal();
     renderWordList();
+    if (contentChanged) {
+      if (_ttsReady()) {
+        showToast('内容已修改，正在重新生成语音…');
+        generateAudioForWord(newW).then(function () {
+          saveData(); renderWordList();
+          showToast('语音已同步更新');
+        }).catch(function () {
+          showToast('语音生成失败，可点「生成语音」重试');
+        });
+      } else if (oldW.audio) {
+        showToast('内容已修改，旧语音已解绑（启用预生成音频后重新生成）');
+      }
+    }
     return;
   }
   var type = typeEl.value;
@@ -2685,6 +2770,7 @@ function saveTtsSettingsFromUI() {
   saveVoiceSettings();
   var st = document.getElementById('tts-status');
   if (st) st.textContent = '已保存' + (voiceSettings.ttsEnabled ? '：预生成音频已启用' : '：预生成音频已关闭');
+  pullDataFromServer().then(function (changed) { if (changed) showToast('已从 NAS 同步最新词库'); });
 }
 function testTtsService() {
   var st = document.getElementById('tts-status');
@@ -2693,7 +2779,11 @@ function testTtsService() {
   if (!base) { if (st) st.textContent = '⚠️ 请先填写 TTS 服务地址'; return; }
   if (st) st.textContent = '正在连接…';
   fetch(base + '/api/health').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(function (j) { if (st) st.textContent = '✅ 连接成功：' + (j.service || 'edge-tts') + ' 服务就绪'; })
+    .then(function (j) {
+      if (st) st.textContent = '✅ 连接成功：' + (j.service || 'edge-tts') + ' 服务就绪' + (j.dataSync ? '（词库已启用 NAS 持久化）' : '');
+      saveVoiceSettings();
+      pullDataFromServer().then(function (changed) { if (changed) showToast('已从 NAS 同步最新词库'); });
+    })
     .catch(function (e) { if (st) st.textContent = '❌ 连接失败：' + e.message + '（确认服务已启动、地址正确）'; });
 }
 
@@ -2746,22 +2836,27 @@ function batchGenerateAudio() {
   if (_batchTtsRunning) { showToast('正在生成中'); return; }
   if (!_ttsReady()) { showToast('请先在「语音」页启用预生成音频并填服务地址'); return; }
   var targets = words.filter(function (w) { return w.word && !w.audio; });
+  var skipped = words.filter(function (w) { return w.word && w.audio; }).length;
   var st = document.getElementById('batch-tts-status');
-  if (!targets.length) { if (st) st.textContent = '✅ 所有词条都已有音频，无需生成。'; return; }
+  if (!targets.length) {
+    if (st) st.textContent = '✅ 全部 ' + skipped + ' 条都已关联语音，无需重复生成。';
+    showToast('全部已关联语音，无需重复生成');
+    return;
+  }
   _batchTtsStop = false;
   _batchTtsRunning = true;
   var done = 0, ok = 0, failed = 0;
-  if (st) st.textContent = '正在生成 0/' + targets.length + '…';
+  if (st) st.textContent = '正在生成 0/' + targets.length + '…（已关联 ' + skipped + ' 条将跳过）';
   function next() {
     if (_batchTtsStop) {
       saveData(); _batchTtsRunning = false;
-      if (st) st.textContent = '⏹ 已停止：成功 ' + ok + ' 条，失败 ' + failed + ' 条（已生成的音频已保存）';
+      if (st) st.textContent = '⏹ 已停止：新生成 ' + ok + ' 条，失败 ' + failed + ' 条，跳过已有 ' + skipped + ' 条';
       renderWordList();
       return;
     }
     if (done >= targets.length) {
       saveData(); _batchTtsRunning = false;
-      if (st) st.textContent = '✅ 完成：成功 ' + ok + ' 条' + (failed ? '，失败 ' + failed + ' 条' : '') + (failed ? '。再点「批量生成语音」可重试失败项。' : '。');
+      if (st) st.textContent = '✅ 完成：新生成 ' + ok + ' 条，跳过已有 ' + skipped + ' 条' + (failed ? '，失败 ' + failed + ' 条（再点可重试）' : '') + '。共 ' + (skipped + ok) + ' 条已关联语音。';
       renderWordList();
       return;
     }
@@ -4502,6 +4597,7 @@ loadVoiceSettings();
 initVoiceSettings();
 populateTranslateSettings();
 populateTtsSettings();
+pullDataFromServer(); // 从 NAS 同步词库（配了服务地址时自动启用）
 checkServeMode();
 
 // 本地语音模型需经 HTTP 加载：file:// 下 fetch 本地模型会被浏览器拦截
@@ -4642,7 +4738,7 @@ function editWord(idx) {
 // ===== Import / Export =====
 function exportWords(){
   try{
-    var data = localStorage.getItem('dictation_words') || '[]';
+    var data = JSON.stringify(words, null, 2);
     var blob = new Blob([data], {type:'application/json'});
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');

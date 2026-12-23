@@ -218,19 +218,24 @@ textarea{resize:vertical;min-height:80px}
 @keyframes modalPop{from{opacity:0;transform:translateY(16px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* ===== 预习点读页 ===== */
-.preview-item{border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:10px;background:var(--surface);cursor:pointer;transition:background .15s,box-shadow .15s}
+/* 预习卡片：一行多个，铺满屏幕；课文类占整行 */
+.preview-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:9px}
+.preview-item{border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--surface);cursor:pointer;transition:background .15s,box-shadow .15s;display:flex;flex-direction:column;min-width:0;box-sizing:border-box}
+.preview-item.textbook-card{grid-column:1 / -1}
 .preview-item:active{background:var(--surface-2)}
 .preview-item.reading{border-color:var(--primary);box-shadow:0 0 0 2px rgba(21,101,192,.15);background:#eef4ff}
-.preview-text{font-size:16px;line-height:1.6;word-break:break-word;white-space:pre-wrap}
-.preview-en-sentence{line-height:2.1;font-size:18px;letter-spacing:.3px}
+.preview-item .preview-meta{margin-top:auto;padding-top:6px}
+.preview-item .preview-meta .icon-btn{margin-left:auto;width:28px;height:28px;font-size:14px}
+.preview-text{font-size:15px;line-height:1.5;word-break:break-word;white-space:pre-wrap}
+.preview-en-sentence{line-height:1.75;font-size:17px;letter-spacing:.2px}
 .pv-word{cursor:pointer;border-bottom:1px dotted #b9c4d4;border-radius:3px;padding:1px 2px;transition:background .15s,border-color .15s}
 .pv-word:hover{background:#fff3cd;border-bottom-color:var(--primary)}
 .pv-word:active{background:#ffe08a}
 .preview-title{font-weight:600;margin-bottom:6px;color:var(--primary)}
 .preview-body{white-space:pre-wrap;color:var(--text)}
-.preview-meta{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
-.preview-meta .icon-btn{margin-left:auto;width:34px;height:34px;font-size:16px;border-radius:8px;background:#eef4ff}
-.preview-meaning{margin-top:8px;padding:7px 10px;background:#f1f8f3;border-left:3px solid var(--primary);border-radius:6px;font-size:14px;color:#2c7a4b;line-height:1.5}
+.preview-meta{display:flex;align-items:center;gap:5px;margin-top:6px;flex-wrap:wrap}
+.preview-meta .icon-btn{margin-left:auto;width:28px;height:28px;font-size:14px;border-radius:8px;background:#eef4ff}
+.preview-meaning{margin-top:6px;padding:5px 8px;background:#f1f8f3;border-left:3px solid var(--primary);border-radius:6px;font-size:13px;color:#2c7a4b;line-height:1.45}
 .preview-meaning .zh-label{color:#8aa0b6;font-size:12px;margin-right:6px}
 .preview-meaning.empty{background:#f7f8fa;border-left-color:#d4dae2;color:#aab2bd;font-style:italic}
 .zh-auto{display:inline-block;margin-left:5px;padding:0 6px;border:1px solid #d4dae2;border-radius:8px;font-size:11px;color:#9aa3af;font-style:normal;vertical-align:middle}
@@ -609,29 +614,26 @@ textarea{resize:vertical;min-height:80px}
 <!-- ===== 预习点读页 ===== -->
 <div id="page-preview" class="page" >
   <div class="card" >
-    <h3 style="margin-bottom:4px" >📖 预习点读</h3>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:12px" >选好课次后，点任意词语 / 句子即可听读，提前熟悉内容再开始默写。</div>
-    <div style="margin-bottom:12px" >
-      <label style="font-size:13px;color:var(--text2)" >类型</label>
-      <select id="preview-type" style="margin-top:4px" onchange="renderPreviewCollections();buildPreviewList()" >
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap" >
+      <h3 style="margin:0" >📖 预习点读</h3>
+      <select id="preview-type" class="btn-xs" style="width:auto;padding:6px 10px;margin:0" onchange="renderPreviewCollections();buildPreviewList()" >
         <option value="all" >全部</option>
         <option value="cn" >语文</option>
         <option value="en" >英语</option>
       </select>
+      <span style="margin-left:auto;display:flex;gap:8px;font-size:12px" >
+        <a href="#" onclick="previewSelAll();return false" style="color:var(--primary)" >全选</a>
+        <a href="#" onclick="previewClearAll();return false" style="color:var(--primary)" >清空</a>
+      </span>
     </div>
-    <div style="margin-bottom:8px" >
-      <label style="font-size:13px;color:var(--text2)" >选择课文 / 集合（可多选）</label>
-      <div id="preview-collection-list" style="margin-top:8px;max-height:260px;overflow-y:auto;padding:4px 0;width:100%;box-sizing:border-box" ></div>
-      <div style="margin-top:6px;font-size:12px;color:#888" >💡 点击标签可选中/取消 | <a href="#" onclick="previewSelAll();return false" style="color:var(--primary)" >全选</a> | <a href="#" onclick="previewClearAll();return false" style="color:var(--primary)" >清空</a></div>
-    </div>
-    <button class="btn btn-primary btn-block" onclick="buildPreviewList()" >生成预习列表</button>
+    <div id="preview-collection-list" style="max-height:170px;overflow-y:auto;padding:2px 0;width:100%;box-sizing:border-box" ></div>
   </div>
   <div class="card" style="margin-top:12px" >
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px" >
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px" >
       <div style="font-size:13px;color:var(--text2)" id="preview-count" >共 0 条</div>
-      <div style="display:flex;gap:8px" >
-        <button class="btn btn-outline btn-sm" onclick="previewPlayAll()" >🔊 朗读全部</button>
-        <button class="btn btn-outline btn-sm" onclick="previewStopAll()" >⏹ 停止</button>
+      <div style="display:flex;gap:6px" >
+        <button class="btn btn-primary btn-xs" onclick="previewPlayAll()" >🔊 朗读全部</button>
+        <button class="btn btn-outline btn-xs" onclick="previewStopAll()" >⏹ 停止</button>
       </div>
     </div>
     <div id="preview-list" ></div>
@@ -1345,7 +1347,7 @@ function renderPreviewCollections() {
       var selBg = selected ? '#e3f2fd' : bg;
       var selFw = selected ? (node.level === 0 ? '600' : '500') : fontWeight;
       html += '<div class="prev-coll-option" data-value="' + escapeHtml(node.fullPath) + '" onclick="togglePrevColl(this)" ' +
-        'style="padding:10px 12px;background:' + selBg + ';border-radius:8px;margin-bottom:6px;cursor:pointer;margin-left:' + indent + 'px;font-weight:' + selFw + ';color:' + color + '">' +
+        'style="padding:7px 10px;background:' + selBg + ';border-radius:8px;margin-bottom:4px;cursor:pointer;margin-left:' + indent + 'px;font-weight:' + selFw + ';color:' + color + '">' +
         '<span class="prev-coll-check" style="display:inline-block;width:20px;text-align:center;margin-right:6px;color:' + chkColor + '">✓</span>' +
         icon + escapeHtml(node.name) + '</div>';
       html += renderTree(node.children);
@@ -1354,7 +1356,7 @@ function renderPreviewCollections() {
   }
 
   var html = '<div class="prev-coll-option" data-value="__all__" onclick="togglePrevColl(this)" ' +
-    'style="padding:10px 12px;background:#e3f2fd;border-radius:8px;margin-bottom:6px;cursor:pointer;font-weight:600;color:var(--primary)">' +
+    'style="padding:7px 10px;background:#e3f2fd;border-radius:8px;margin-bottom:4px;cursor:pointer;font-weight:600;color:var(--primary)">' +
     '<span class="prev-coll-check" style="display:inline-block;width:20px;text-align:center;margin-right:6px;color:' + (_previewAll ? 'var(--primary)' : 'transparent') + '">✓</span>全部</div>';
   html += renderTree(tree);
   listDiv.innerHTML = html;
@@ -1369,6 +1371,7 @@ function togglePrevColl(el) {
     _previewAll = newState;
     if (newState) _previewSelected.clear();
     renderPreviewCollections();
+    buildPreviewList();
     return;
   }
   if (newState) {
@@ -1386,10 +1389,11 @@ function togglePrevColl(el) {
     });
   }
   renderPreviewCollections();
+  buildPreviewList();
 }
 
-function previewSelAll() { _previewAll = true; _previewSelected.clear(); renderPreviewCollections(); }
-function previewClearAll() { _previewAll = false; _previewSelected.clear(); renderPreviewCollections(); }
+function previewSelAll() { _previewAll = true; _previewSelected.clear(); renderPreviewCollections(); buildPreviewList(); }
+function previewClearAll() { _previewAll = false; _previewSelected.clear(); renderPreviewCollections(); buildPreviewList(); }
 
 // ===== 浏览器内置翻译（en->zh）渐进增强 =====
 // 手动录入的 meaning 优先；未填时，桌面 Chrome/Edge 138+ 用浏览器内置 Translator 在设备内自动翻译（免费、离线、不联网、不发外部）。
@@ -1685,7 +1689,7 @@ function buildPreviewList() {
     return;
   }
   if (countEl) countEl.textContent = '共 ' + list.length + ' 条';
-  box.innerHTML = list.map(function (w, i) {
+  box.innerHTML = '<div class="preview-grid">' + list.map(function (w, i) {
     var typeStr = w.type === 'cn' ? '语文' : (w.type === 'en' ? '英语' : (w.type === 'en-sentence' ? '英语句子' : '课文'));
     var tagCls = w.type === 'cn' ? 'tag-cn' : (w.type === 'textbook' ? 'tag-textbook' : 'tag-en');
     var textHtml;
@@ -1708,7 +1712,7 @@ function buildPreviewList() {
         meaningHtml = '<div class="preview-meaning empty" id="pvmean-' + i + '"><span class="zh-label">中文</span><span class="zh-auto-status">自动翻译中…</span></div>';
       }
     }
-    return '<div class="preview-item" id="pv-' + i + '" onclick="previewReadItem(' + i + ')">' +
+    return '<div class="preview-item ' + (w.type === 'textbook' ? 'textbook-card' : '') + '" id="pv-' + i + '" onclick="previewReadItem(' + i + ')">' +
       textHtml +
       meaningHtml +
       '<div class="preview-meta">' +
@@ -1716,7 +1720,7 @@ function buildPreviewList() {
         (w.collection ? '<span class="tag tag-collection">' + escapeHtml(w.collection) + '</span>' : '') +
         '<button class="icon-btn" title="朗读" onclick="event.stopPropagation();previewReadItem(' + i + ')">🔊</button>' +
       '</div></div>';
-  }).join('');
+  }).join('') + '</div>';
 
   // 自动翻译兜底：未填 meaning 的英文条目，桌面 Chrome/Edge 用浏览器内置 Translator 自动翻译；不支持则隐藏
   list.forEach(function (w, i) {

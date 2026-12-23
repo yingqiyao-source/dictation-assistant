@@ -1,4 +1,4 @@
-# 默写助手 · TTS 服务（edge-tts，离线 wheel 安装，无需容器联网）
+# 默写助手 · NAS 服务（edge-tts 语音生成 + 词库持久化，离线 wheel 安装，容器零联网）
 # 访问：http://<NAS_IP>:8765/api/health
 services:
   tts:
@@ -6,9 +6,10 @@ services:
     container_name: dictation-tts-v2
     ports:
       - "8765:8765"
-    command: sh -c "pip install --no-index --find-links=/wheels edge-tts && python /app/tts_server.py --port 8765 --dir /app/audio"
+    command: sh -c "pip install --no-index --find-links=/wheels edge-tts && python /app/tts_server.py --port 8765 --dir /app/audio --data-dir /app/data"
     volumes:
       - /share/Download/dictation-app-v2/wheels-musl:/wheels:ro
       - /share/Download/dictation-app-v2/tts_server.py:/app/tts_server.py:ro
       - /share/Download/dictation-app-v2/audio:/app/audio
+      - /share/Download/dictation-app-v2/data:/app/data
     restart: unless-stopped

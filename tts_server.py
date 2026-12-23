@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-默写助手 · 本地/NAS 语音生成服务（edge-tts）
+默写助手 · 本地/NAS 语音生成 + 词库持久化服务
 =============================================
 无需 API key，使用微软 Edge 在线神经语音（与 Azure 神经音色同源）。
+同时把词库（words / history）持久化到 NAS 文件，替代浏览器 localStorage，
+清缓存 / 换设备 / 多设备都能可靠读写同一份数据。
 
 启动：
-    python3 tts_server.py --port 8765
-    python3 tts_server.py --port 8765 --dir ./audio
+    python3 tts_server.py --port 8765 --dir ./audio --data-dir ./data
 
 接口：
     GET  /api/health          健康检查
@@ -14,6 +15,8 @@
     POST /api/tts             生成语音
          请求 JSON: {"text":"春天来了","lang":"zh","voice":"zh-CN-XiaoxiaoNeural","rate":"+0%"}
          返回 JSON: {"ok":true,"file":"<sha256>.mp3","url":"/audio/<sha256>.mp3","cached":true/false}
+    GET  /api/data            读取词库（words / history / updated）
+    POST /api/data            保存词库（原子落盘，避免半截文件）
 
 依赖：
     pip install "edge-tts>=7.3.1"   （7.3.1+ 适配微软 Sec-MS-GEC v2 鉴权，旧版会 403）
@@ -26,6 +29,7 @@ import os
 import re
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -45,11 +49,49 @@ ALLOWED_VOICES = {
     "en-US-SaraNeural", "en-GB-SoniaNeural", "en-GB-RyanNeural",
 }
 AUDIO_DIR = "./audio"          # 由命令行参数覆盖
+DATA_DIR = "./data"            # 词库持久化目录（由命令行参数覆盖）
 RATE_RE = re.compile(r'^[+-]\d{1,3}%$')  # edge-tts 语速格式，如 +0% / -10%
 
 # 同一文本并发生成时共用任务，避免重复请求
 _inflight = {}
 _inflight_lock = threading.Lock()
+_data_lock = threading.Lock()
+
+
+def data_file():
+    return os.path.join(DATA_DIR, "words.json")
+
+
+def read_data():
+    """读取词库；文件不存在或损坏时返回空结构。"""
+    path = data_file()
+    with _data_lock:
+        if not os.path.isfile(path):
+            return {"words": [], "history": [], "updated": 0}
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            return {
+                "words": d.get("words", []) if isinstance(d.get("words"), list) else [],
+                "history": d.get("history", []) if isinstance(d.get("history"), list) else [],
+                "updated": d.get("updated", 0),
+            }
+        except Exception as e:
+            print("[data] 读取失败: %s" % e, file=sys.stderr)
+            return {"words": [], "history": [], "updated": 0}
+
+
+def write_data(words, history, updated):
+    """原子写入词库，避免并发写导致文件损坏。"""
+    path = data_file()
+    payload = {"words": words, "history": history, "updated": updated}
+    with _data_lock:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        os.replace(tmp, path)
+    return payload
 
 
 def text_hash(text, voice, rate):
@@ -125,9 +167,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         p = urlparse(self.path).path
         if p == "/api/health":
-            self._json({"ok": True, "service": "edge-tts", "dir": AUDIO_DIR})
+            self._json({"ok": True, "service": "edge-tts", "dir": AUDIO_DIR,
+                        "storage": DATA_DIR, "dataSync": True})
         elif p == "/api/voices":
             self._json({"ok": True, "voices": sorted(ALLOWED_VOICES), "default": DEFAULT_VOICES})
+        elif p == "/api/data":
+            d = read_data()
+            d["ok"] = True
+            self._json(d)
         elif p.startswith("/audio/"):
             name = os.path.basename(p)
             if not re.fullmatch(r'[0-9a-f]{24}\.mp3', name):
@@ -139,6 +186,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = urlparse(self.path).path
+        if p == "/api/data":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 20000000:
+                    self._json({"ok": False, "error": "invalid body length"}, 400)
+                    return
+                data = json.loads(self.rfile.read(length).decode("utf-8"))
+                words = data.get("words", [])
+                history = data.get("history", [])
+                if not isinstance(words, list) or not isinstance(history, list):
+                    self._json({"ok": False, "error": "words/history must be arrays"}, 400)
+                    return
+                updated = int(time.time() * 1000)
+                payload = write_data(words, history, updated)
+                self._json({"ok": True, "updated": payload["updated"],
+                            "words": len(words), "history": len(history)})
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)}, 500)
+            return
         if p != "/api/tts":
             self.send_error(404)
             return
@@ -169,14 +235,19 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global AUDIO_DIR
+    global AUDIO_DIR, DATA_DIR
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--dir", default="./audio", help="音频存放目录")
+    ap.add_argument("--data-dir", default="./data", help="词库持久化目录")
     args = ap.parse_args()
     AUDIO_DIR = os.path.abspath(args.dir)
+    DATA_DIR = os.path.abspath(args.data_dir)
     os.makedirs(AUDIO_DIR, exist_ok=True)
-    print("edge-tts 服务启动: http://localhost:%d  (音频目录: %s)" % (args.port, AUDIO_DIR))
+    os.makedirs(DATA_DIR, exist_ok=True)
+    print("默写助手服务启动: http://localhost:%d" % args.port)
+    print("  音频目录: %s" % AUDIO_DIR)
+    print("  词库文件: %s" % data_file())
     print("可用音色: %d 个；默认 中文=%s 英文=%s" % (
         len(ALLOWED_VOICES), DEFAULT_VOICES["zh"], DEFAULT_VOICES["en"]))
     server = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)

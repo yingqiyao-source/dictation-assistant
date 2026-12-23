@@ -1111,11 +1111,13 @@ function moveSelectedToCollection(){
 }
 
 
-// ===== 数据持久化：NAS 优先 + localStorage 本地缓存兜底 =====
-// 词库不再只依赖浏览器缓存（清缓存/换设备会丢）；配了 NAS 服务地址就自动同步到 NAS 文件。
+// ===== 数据持久化：NAS 合并同步 + localStorage 本地缓存兜底 =====
+// 多设备不会互相覆盖：按「内容+类型+集合」合并去重，两边独有的词都保留；
+// 同一条词冲突时保留已关联的语音 audio、优先人工填写的中文释义。
 var _dataSyncReady = false;
 var _dataPushTimer = null;
 var _dataSyncFailedNotified = false;
+var _dataSyncBusy = false;
 
 function _dataBase() {
   if (typeof voiceSettings === 'undefined') return '';
@@ -1126,53 +1128,135 @@ function saveDataLocalOnly() {
   localStorage.setItem('dictation_history', JSON.stringify(history));
   localStorage.setItem('dictation_updated', String(Date.now()));
 }
+function _wordKey(w) {
+  return (w.word || '') + '|' + (w.type || '') + '|' + (w.collection || '');
+}
+// 合并两份词库：保留全部独有条目；同 key 时字段互补，audio 优先保留已有、meaning 优先人工非自动
+function _mergeWords(a, b) {
+  var map = {}, order = [];
+  function add(w) {
+    if (!w || !w.word) return;
+    var k = _wordKey(w);
+    if (!map[k]) { map[k] = Object.assign({}, w); order.push(k); return; }
+    var cur = map[k];
+    if (!cur.audio && w.audio) cur.audio = w.audio;
+    if (w.meaning && (!cur.meaning || (cur.meaningAuto && !w.meaningAuto))) {
+      cur.meaning = w.meaning;
+      cur.meaningAuto = !!w.meaningAuto;
+    }
+    Object.keys(w).forEach(function (f) {
+      if (f === 'meaningAuto' || f === 'meaning' || f === 'audio') return; // 已按优先级单独处理
+      if (cur[f] === undefined || cur[f] === '' || cur[f] === null) cur[f] = w[f];
+    });
+  }
+  (a || []).forEach(add);
+  (b || []).forEach(add);
+  return order.map(function (k) { return map[k]; });
+}
+function _mergeHistory(a, b) {
+  var seen = {}, out = [];
+  (a || []).concat(b || []).forEach(function (h) {
+    if (!h) return;
+    var k = JSON.stringify(h);
+    if (!seen[k]) { seen[k] = true; out.push(h); }
+  });
+  return out;
+}
+function _fetchServerData(base) {
+  return fetch(base + '/api/data').then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(function (j) {
+    if (!j.ok) throw new Error(j.error || 'read failed');
+    return j;
+  });
+}
+function _applyMerged(mergedWords, mergedHistory, localWordCount, serverWordCount) {
+  var addedToLocal = mergedWords.length - localWordCount;
+  var addedToServer = mergedWords.length - serverWordCount;
+  words = mergedWords;
+  history = mergedHistory;
+  saveDataLocalOnly();
+  renderWordList();
+  updateCollectionList();
+  if (typeof renderStats === 'function') renderStats();
+  return { addedToLocal: addedToLocal, addedToServer: addedToServer };
+}
+// 保存：先写本地，再与服务端合并后写回（避免覆盖其他设备的新词）
 function pushDataToServer() {
   var base = _dataBase();
-  if (!_dataSyncReady || !base) return;
+  if (!_dataSyncReady || !base || _dataSyncBusy) return;
   if (_dataPushTimer) clearTimeout(_dataPushTimer);
   _dataPushTimer = setTimeout(function () {
     _dataPushTimer = null;
-    fetch(base + '/api/data', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ words: words, history: history, updated: Date.now() })
-    }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function (j) { if (!j.ok) throw new Error(j.error || 'save failed'); _dataSyncFailedNotified = false; })
-      .catch(function () {
-        if (!_dataSyncFailedNotified) { _dataSyncFailedNotified = true; showToast('⚠️ 词库已存本机，但同步到 NAS 失败'); }
-      });
+    _dataSyncBusy = true;
+    var localWords = words.slice(), localHistory = history.slice();
+    _fetchServerData(base).then(function (j) {
+      var sWords = Array.isArray(j.words) ? j.words : [];
+      var sHistory = Array.isArray(j.history) ? j.history : [];
+      var mWords = _mergeWords(sWords, localWords);
+      var mHistory = _mergeHistory(sHistory, localHistory);
+      return fetch(base + '/api/data', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ words: mWords, history: mHistory, updated: Date.now() })
+      }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (res) {
+          if (!res.ok) throw new Error(res.error || 'save failed');
+          _dataSyncFailedNotified = false;
+          // 服务端若有本地没有的词，合并结果回填本地
+          if (sWords.length !== mWords.length || sHistory.length !== mHistory.length) {
+            _applyMerged(mWords, mHistory, localWords.length, sWords.length);
+            showToast('已与 NAS 合并：新增 ' + (mWords.length - localWords.length) + ' 条词');
+          }
+        });
+    }).catch(function () {
+      if (!_dataSyncFailedNotified) { _dataSyncFailedNotified = true; showToast('⚠️ 词库已存本机，但同步到 NAS 失败'); }
+    }).then(function () { _dataSyncBusy = false; });
   }, 250);
 }
 function saveData() {
   saveDataLocalOnly();
   pushDataToServer();
 }
-// 启动时从 NAS 拉取词库；NAS 数据较新则覆盖本机，本机有数据而 NAS 为空则迁移上去
+// 启动：从 NAS 拉取并与本地合并，任一侧独有词都保留
 function pullDataFromServer() {
   var base = _dataBase();
   if (!base) return Promise.resolve(false);
-  return fetch(base + '/api/data').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(function (j) {
-      if (!j.ok) throw new Error(j.error || 'read failed');
-      _dataSyncReady = true;
-      _dataSyncFailedNotified = false;
-      var sWords = Array.isArray(j.words) ? j.words : [];
-      var sHistory = Array.isArray(j.history) ? j.history : [];
-      var sUpdated = j.updated || 0;
-      var lUpdated = parseInt(localStorage.getItem('dictation_updated') || '0', 10) || 0;
-      var hasLocal = words.length > 0 || history.length > 0;
-      var hasServer = sWords.length > 0 || sHistory.length > 0;
-      if (hasServer && (!hasLocal || sUpdated > lUpdated)) {
-        words = sWords;
-        history = sHistory;
-        saveDataLocalOnly();
-        renderWordList();
-        updateCollectionList();
-        if (typeof renderStats === 'function') renderStats();
-        return true;
-      }
-      if (!hasServer && hasLocal) pushDataToServer(); // 首次把本机旧词库迁移到 NAS
-      return false;
-    }).catch(function () { return false; });
+  _dataSyncBusy = true;
+  return _fetchServerData(base).then(function (j) {
+    _dataSyncReady = true;
+    _dataSyncFailedNotified = false;
+    var sWords = Array.isArray(j.words) ? j.words : [];
+    var sHistory = Array.isArray(j.history) ? j.history : [];
+    var lWords = words.slice(), lHistory = history.slice();
+    var mWords = _mergeWords(lWords, sWords);
+    var mHistory = _mergeHistory(lHistory, sHistory);
+    var addedLocal = mWords.length - lWords.length;
+    var addedServer = mWords.length - sWords.length;
+    if (addedLocal === 0 && addedServer === 0 && mWords.length === lWords.length && mHistory.length === lHistory.length) {
+      return false; // 两边已一致
+    }
+    // 合并后写回本地；若服务端缺词则一并写回 NAS
+    words = mWords; history = mHistory;
+    saveDataLocalOnly();
+    renderWordList();
+    updateCollectionList();
+    if (typeof renderStats === 'function') renderStats();
+    if (addedServer > 0) {
+      return fetch(base + '/api/data', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ words: mWords, history: mHistory, updated: Date.now() })
+      }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function () { return { addedLocal: addedLocal, addedServer: addedServer }; });
+    }
+    return { addedLocal: addedLocal, addedServer: addedServer };
+  }).then(function (res) {
+    _dataSyncBusy = false;
+    if (res && (res.addedLocal > 0 || res.addedServer > 0)) {
+      showToast('已与 NAS 合并：本机新增 ' + res.addedLocal + ' 条，NAS 新增 ' + res.addedServer + ' 条');
+    }
+    return !!(res && (res.addedLocal > 0 || res.addedServer > 0));
+  }).catch(function () { _dataSyncBusy = false; return false; });
 }
 
 function showToast(msg) {

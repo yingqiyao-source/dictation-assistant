@@ -137,7 +137,9 @@ python3 tts_server.py --port 8765 --dir ./audio
 
 接口：`GET /api/health`、`GET /api/voices`、`POST /api/tts`、`GET /audio/<hash>.mp3`、`GET/POST /api/data`（词库持久化）。
 
-**词库存储**：配了服务地址后，词库（words / history）自动同步到 NAS 文件 `data/words.json`（原子落盘），localStorage 只作本地缓存兜底——清缓存、换设备、多设备不再丢数据；服务不可用时仍可离线使用。启动时按更新时间自动合并，首次启用会把本机旧词库迁移到 NAS。
+**词库存储**：配了服务地址后，词库（words / history）自动同步到 NAS 文件 `data/words.json`（原子落盘），localStorage 只作本地缓存兜底——清缓存、换设备、多设备不再丢数据；服务不可用时仍可离线使用。
+
+**多设备合并策略**：不做整份覆盖，而是按「内容 + 类型 + 集合」合并去重，两边独有的词都保留；同一条词冲突时保留已关联的 `audio`、优先人工填写的中文释义（非自动）。每次写入前服务端自动把旧版留一份到 `data/backups/`（保留最近 20 份）。
 
 > ⚠️ 音频文件不进 git（`.gitignore` 已排除 `audio/`），部署时需保证 NAS 上该目录可写。第二阶段将把 tts 服务并入 NAS Docker（与同步 API 同容器），并把 `/api` 与 `/audio` 反代到同源，彻底消除跨域问题。
 
@@ -156,6 +158,9 @@ python3 tts_server.py --port 8765 --dir ./audio
 **tts 服务（已跑通）**：`http://<NAS_IP>:8765/`，应用「语音」页服务地址填这个。容器联网装 edge-tts 失败的解法：本机 `pip download --platform musllinux_1_2_x86_64 --python-version 3.13 --implementation cp --abi cp313 --only-binary=:all: -d wheels-musl 'edge-tts>=7.3.1'` 下载 wheel，挂载进容器 `pip install --no-index --find-links=/wheels edge-tts` 离线安装（见 `docker-compose-tts.yaml`）。这样容器完全不用联网。跨域已验证（tts_server 带 CORS + CORP 头）。
 
 ## 📌 更新日志 (Changelog)
+
+### v1.0.54（2026-12-23）
+- **词库同步改为合并去重**：不再整份替换；多设备独有词全保留，冲突时保 audio 与人工释义；NAS 写入前自动备份最近 20 份到 `data/backups/`。
 
 ### v1.0.53（2026-12-23）
 - **词库持久化到 NAS**：`tts_server.py` 新增 `GET/POST /api/data`，词库存 NAS `data/words.json`（原子写入），替代纯 localStorage；本地缓存兜底、多设备同步、清缓存不丢。

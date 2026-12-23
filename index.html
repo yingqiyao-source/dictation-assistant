@@ -135,6 +135,19 @@ textarea{resize:vertical;min-height:80px}
 .review-item .mark{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;color:#fff;flex-shrink:0;box-shadow:var(--shadow-sm)}
 .review-item .mark.right{background:var(--success)}
 .review-item .mark.wrong{background:var(--danger)}
+/* 批改网格：一行多题、手写图放大，避免占满左边、右边大片空白 */
+.review-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.review-card{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px;min-width:0;box-sizing:border-box}
+.review-card.pending{border-color:#ffd54f;background:#fffdf6}
+.review-card .rc-head{display:flex;align-items:center;gap:7px;margin-bottom:8px}
+.review-card .rc-head .mark{width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;color:#fff;flex-shrink:0}
+.mark.right{background:var(--success)}
+.mark.wrong{background:var(--danger)}
+.mark.pending{background:#9e9e9e}
+.review-card .rc-title{flex:1;min-width:0;font-size:14px;font-weight:600;white-space:pre-wrap;word-break:break-word;line-height:1.4}
+.review-card .rc-hw{width:100%;min-height:110px;max-height:240px;object-fit:contain;background:#fff;border:1px solid var(--border);border-radius:8px;cursor:zoom-in;display:block}
+.review-card .rc-foot{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-top:8px;flex-wrap:wrap}
+.review-card .rc-ans{font-size:13px;color:var(--text2);white-space:pre-wrap;word-break:break-word;line-height:1.5;background:var(--surface-2);border-radius:8px;padding:6px 8px;min-height:32px}
 .modal-overlay{position:fixed;inset:0;background:rgba(15,23,42,.45);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);z-index:200;display:none;align-items:center;justify-content:center;padding:20px}
 .modal-overlay.show{display:flex;animation:fadeIn .2s ease}
 .modal{background:var(--surface);border-radius:20px;padding:22px;width:100%;max-width:420px;max-height:82vh;overflow-y:auto;box-shadow:var(--shadow-lg);animation:modalPop .26s cubic-bezier(.2,.8,.3,1.1) both}
@@ -345,7 +358,7 @@ textarea{resize:vertical;min-height:80px}
       <div style="font-weight:600;font-size:15px;margin-bottom:12px" >请核对这道题</div>
       <div style="background:#fafafa;border-radius:8px;padding:8px;margin-bottom:12px" >
         <div style="font-size:12px;color:var(--text2)" >你的手写</div>
-        <img id="review-hw-img" onclick="showReviewLightbox(this.src, document.getElementById('review-correct') ? document.getElementById('review-correct').textContent : '')" style="max-width:100%;border-radius:6px;margin-top:6px;background:#fafafa;cursor:pointer" title="点击放大" >
+        <img id="review-hw-img" onclick="showReviewLightbox(this.src, document.getElementById('review-correct') ? document.getElementById('review-correct').textContent : '')" style="max-width:100%;max-height:52vh;width:auto;object-fit:contain;border-radius:6px;margin-top:6px;background:#fff;border:1px solid var(--border);cursor:zoom-in" title="点击放大" >
       </div>
       <div id="review-ocr-box" style="background:#f0f7ff;border-radius:8px;padding:10px;margin-bottom:12px;display:none" >
         <div style="font-size:12px;color:var(--text2)" >🤖 自动识别结果</div>
@@ -4043,20 +4056,25 @@ function renderResultPage() {
   scoreEl.className = 'score ' + (score >= 60 ? 'good' : 'bad');
   document.getElementById('result-text').textContent = score >= 80 ? '太棒了！' : (score >= 60 ? '还不错，继续加油！' : '继续加油！');
   var review = document.getElementById('result-review');
-  review.innerHTML = dictResults.map(function(r, i) {
+  review.innerHTML = '<div class="review-grid">' + dictResults.map(function(r, i) {
     if (!r) {
-      return '<div class="review-item"><div class="mark pending">?</div><div><div class="review-q">' + (i+1) + '. （未填写）</div><div class="result-a" style="color:#888">本题未作答</div></div></div>';
+      return '<div class="review-card"><div class="rc-head"><div class="mark pending">?</div><div class="rc-title">' + (i+1) + '. （未填写）</div></div><div class="rc-ans" style="color:#888">本题未作答</div></div>';
     }
-    return '<div class="review-item">' +
-      '<div class="mark ' + (r.correct===true ? 'right' : (r.correct===false ? 'wrong' : 'pending')) + '">' + (r.correct===true ? '✓' : (r.correct===false ? '✗' : '?')) + '</div>' +
-      '<div><div class="review-q">' + (i+1) + '. ' + escapeHtml(r.item.word) + (r.item.from ? (' <span class="tag tag-collection">来源：' + escapeHtml(r.item.from) + '</span>') : '') + '</div>' +
-      (r.hwImg ? '<div class="result-hw-img"><img src="' + r.hwImg + '" onclick="showReviewLightbox(' + i + ', null, true)" style="max-height:60px;margin:4px 0;border:1px solid #ccc;border-radius:4px;cursor:pointer" title="点击放大"></div>' : '') +
-      (r.skipped ? '<div class="result-a">已跳过</div>' : (r.hwImg ? '<div class="result-a">你的答案：见手写图</div>' : '<div class="result-a">你的答案：' + escapeHtml(r.answer || '（无）') + '</div>')) +
-      (r.ocrText ? '<div class="result-ocr">OCR：' + escapeHtml(r.ocrText) + ' (score:' + (r.score||0).toFixed(2) + ')</div>' : '') +
-      '<div class="result-manual"><button class="btn btn-xs ' + (r.correct===true ? 'btn-primary' : '') + '" onclick="manualMark(' + i + ',true)">✓ 判对</button> <button class="btn btn-xs btn-outline ' + (r.correct===false ? 'btn-danger-outline' : '') + '" onclick="manualMark(' + i + ',false)">✗ 判错</button></div>' +
-      '</div>' +
-    '</div>';
-  }).join('');
+    var markCls = r.correct===true ? 'right' : (r.correct===false ? 'wrong' : 'pending');
+    var markTxt = r.correct===true ? '✓' : (r.correct===false ? '✗' : '?');
+    var body = r.hwImg
+      ? '<img class="rc-hw" src="' + r.hwImg + '" onclick="showReviewLightbox(' + i + ', null, true)" title="点击放大查看手写">'
+      : '<div class="rc-ans">' + (r.skipped ? '已跳过' : escapeHtml(r.answer || '（无）')) + '</div>';
+    var ocr = r.ocrText ? '<div class="result-ocr" style="font-size:11px;color:var(--text2);margin-top:4px">OCR：' + escapeHtml(r.ocrText) + '</div>' : '';
+    return '<div class="review-card ' + (r.correct===null ? 'pending' : '') + '">' +
+      '<div class="rc-head"><div class="mark ' + markCls + '">' + markTxt + '</div>' +
+        '<div class="rc-title">' + (i+1) + '. ' + escapeHtml(r.item.word) + '</div></div>' +
+      body + ocr +
+      '<div class="rc-foot">' +
+        '<button class="btn btn-xs ' + (r.correct===true ? 'btn-primary' : '') + '" onclick="manualMark(' + i + ',true)">✓ 判对</button>' +
+        '<button class="btn btn-xs btn-outline ' + (r.correct===false ? 'btn-danger-outline' : '') + '" onclick="manualMark(' + i + ',false)">✗ 判错</button>' +
+      '</div></div>';
+  }).join('') + '</div>';
   return { total: total, correct: correct, score: score };
 }
 
@@ -4079,7 +4097,7 @@ function reviewAllDictation() {
   if (dictResults.length === 0) { finishDictation(); return; }
   document.getElementById('dictation-play').style.display = 'none';
   var list = document.getElementById('review-all-list');
-  list.innerHTML = dictList.map(function(item, i) {
+  list.innerHTML = '<div class="review-grid">' + dictList.map(function(item, i) {
     var r = dictResults[i];
     var hint = item.type === 'textbook' ? '课文默写' : (item.type === 'cn' ? '语文词语' : (item.type === 'en' ? '英语单词' : '英语句子'));
     var prompt = item.type === 'textbook'
@@ -4087,23 +4105,21 @@ function reviewAllDictation() {
       : ('第 ' + (i + 1) + ' 题');
     var ansHtml;
     if (!r) {
-      ansHtml = '<span style="color:#888">（未填写）</span>';
+      ansHtml = '<div class="rc-ans" style="color:#888">（未填写）</div>';
     } else if (r.skipped) {
-      ansHtml = '<span style="color:#b71c1c">（已跳过）</span>';
+      ansHtml = '<div class="rc-ans" style="color:#b71c1c">（已跳过）</div>';
     } else if (r.hwImg) {
-      ansHtml = '<img src="' + r.hwImg + '" onclick="showReviewLightbox(' + i + ', null, false)" style="max-height:54px;border:1px solid #ccc;border-radius:4px;cursor:pointer" title="点击放大(仅看自己的手写)">';
+      ansHtml = '<img class="rc-hw" src="' + r.hwImg + '" onclick="showReviewLightbox(' + i + ', null, false)" title="点击放大(仅看自己的手写)">';
     } else {
-      ansHtml = (r.answer && r.answer.trim()) ? escapeHtml(r.answer) : '<span style="color:#888">（未填写）</span>';
+      ansHtml = '<div class="rc-ans">' + ((r.answer && r.answer.trim()) ? escapeHtml(r.answer) : '<span style="color:#888">（未填写）</span>') + '</div>';
     }
-    return '<div class="review-item" style="align-items:center">' +
-      '<div style="width:26px;height:26px;border-radius:50%;background:var(--surface-2);color:var(--text);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex-shrink:0">' + (i + 1) + '</div>' +
-      '<div style="flex:1;min-width:0;margin:0 10px">' +
-        '<div class="review-q">' + escapeHtml(prompt) + ' <span style="font-size:11px;color:var(--text2)">· ' + hint + '</span></div>' +
-        '<div class="result-a" style="font-size:15px;white-space:pre-wrap;word-break:break-word">' + ansHtml + '</div>' +
-      '</div>' +
-      '<button class="btn btn-xs btn-outline" onclick="modifyReviewItem(' + i + ')">修改</button>' +
+    return '<div class="review-card">' +
+      '<div class="rc-head"><div style="width:24px;height:24px;border-radius:50%;background:var(--surface-2);color:var(--text);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex-shrink:0">' + (i + 1) + '</div>' +
+        '<div class="rc-title">' + escapeHtml(prompt) + ' <span style="font-size:11px;color:var(--text2);font-weight:400">· ' + hint + '</span></div></div>' +
+      ansHtml +
+      '<div class="rc-foot"><button class="btn btn-xs btn-outline" onclick="modifyReviewItem(' + i + ')">修改</button></div>' +
     '</div>';
-  }).join('');
+  }).join('') + '</div>';
   document.getElementById('dictation-review').style.display = '';
 }
 function modifyReviewItem(i) {

@@ -135,7 +135,9 @@ python3 tts_server.py --port 8765 --dir ./audio
 - **单条**：添加词条后自动异步补生成（静默，失败不影响录入）。
 - **批量**：词语管理页「🎙️ 批量生成语音」按钮，为所有已录入但无音频的词条逐个生成，带进度、可中断、失败可重试。
 
-接口：`GET /api/health`、`GET /api/voices`、`POST /api/tts`、`GET /audio/<hash>.mp3`。
+接口：`GET /api/health`、`GET /api/voices`、`POST /api/tts`、`GET /audio/<hash>.mp3`、`GET/POST /api/data`（词库持久化）。
+
+**词库存储**：配了服务地址后，词库（words / history）自动同步到 NAS 文件 `data/words.json`（原子落盘），localStorage 只作本地缓存兜底——清缓存、换设备、多设备不再丢数据；服务不可用时仍可离线使用。启动时按更新时间自动合并，首次启用会把本机旧词库迁移到 NAS。
 
 > ⚠️ 音频文件不进 git（`.gitignore` 已排除 `audio/`），部署时需保证 NAS 上该目录可写。第二阶段将把 tts 服务并入 NAS Docker（与同步 API 同容器），并把 `/api` 与 `/audio` 反代到同源，彻底消除跨域问题。
 
@@ -154,6 +156,12 @@ python3 tts_server.py --port 8765 --dir ./audio
 **tts 服务（已跑通）**：`http://<NAS_IP>:8765/`，应用「语音」页服务地址填这个。容器联网装 edge-tts 失败的解法：本机 `pip download --platform musllinux_1_2_x86_64 --python-version 3.13 --implementation cp --abi cp313 --only-binary=:all: -d wheels-musl 'edge-tts>=7.3.1'` 下载 wheel，挂载进容器 `pip install --no-index --find-links=/wheels edge-tts` 离线安装（见 `docker-compose-tts.yaml`）。这样容器完全不用联网。跨域已验证（tts_server 带 CORS + CORP 头）。
 
 ## 📌 更新日志 (Changelog)
+
+### v1.0.53（2026-12-23）
+- **词库持久化到 NAS**：`tts_server.py` 新增 `GET/POST /api/data`，词库存 NAS `data/words.json`（原子写入），替代纯 localStorage；本地缓存兜底、多设备同步、清缓存不丢。
+- **修复手写板「重新朗读」**：补传词条对象，优先播绑定音频。
+- **编辑词语同步更新语音**：内容/类型变化时解绑旧音频并异步重新生成；未变则保留。
+- **语音标记与去重**：词卡显示 🎙️ 已关联语音标记；批量生成明确跳过已有语音并统计数量。
 
 ### v1.0.52（2026-12-22）
 - **TTS 服务上 NAS 成功**：`http://<NAS_IP>:8765/`，edge-tts 神经语音无需 key。容器联网装包失败的解法 = 本机下载 musllinux wheel（`wheels-musl/`）+ 离线安装，容器零联网。端到端验证：单条/批量/自动补生成/跨域播放全通过，console 零错误。新增 `docker-compose-tts.yaml`。

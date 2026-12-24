@@ -67,13 +67,14 @@ def read_data():
     path = data_file()
     with _data_lock:
         if not os.path.isfile(path):
-            return {"words": [], "history": [], "updated": 0}
+            return {"words": [], "history": [], "deletedKeys": [], "updated": 0}
         try:
             with open(path, "r", encoding="utf-8") as f:
                 d = json.load(f)
             return {
                 "words": d.get("words", []) if isinstance(d.get("words"), list) else [],
                 "history": d.get("history", []) if isinstance(d.get("history"), list) else [],
+                "deletedKeys": d.get("deletedKeys", []) if isinstance(d.get("deletedKeys"), list) else [],
                 "updated": d.get("updated", 0),
             }
         except Exception as e:
@@ -81,10 +82,11 @@ def read_data():
             return {"words": [], "history": [], "updated": 0}
 
 
-def write_data(words, history, updated):
+def write_data(words, history, updated, deleted_keys=None):
     """原子写入词库；写前把旧版本留一份备份，防止误覆盖。"""
     path = data_file()
-    payload = {"words": words, "history": history, "updated": updated}
+    payload = {"words": words, "history": history,
+               "deletedKeys": deleted_keys or [], "updated": updated}
     with _data_lock:
         os.makedirs(DATA_DIR, exist_ok=True)
         # 内容与旧版不同才备份，保留最近 20 份
@@ -216,11 +218,12 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.loads(self.rfile.read(length).decode("utf-8"))
                 words = data.get("words", [])
                 history = data.get("history", [])
-                if not isinstance(words, list) or not isinstance(history, list):
-                    self._json({"ok": False, "error": "words/history must be arrays"}, 400)
+                deleted_keys = data.get("deletedKeys", [])
+                if not isinstance(words, list) or not isinstance(history, list) or not isinstance(deleted_keys, list):
+                    self._json({"ok": False, "error": "words/history/deletedKeys must be arrays"}, 400)
                     return
                 updated = int(time.time() * 1000)
-                payload = write_data(words, history, updated)
+                payload = write_data(words, history, updated, deleted_keys)
                 self._json({"ok": True, "updated": payload["updated"],
                             "words": len(words), "history": len(history)})
             except Exception as e:

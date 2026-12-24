@@ -3875,12 +3875,14 @@ function copyToWrongCollection(item) {
       }
     }
   }
-  words.push({
+  var entry = {
     word: item.word, type: item.type, collection: '错题',
     from: from, fromType: item.type, title: item.title || '',
     pinyin: item.pinyin || '', _key: key, wrongCount: 1,
     lastWrong: Date.now(), addTime: Date.now()
-  });
+  };
+  _unmarkDeleted(entry); // 曾点「已掌握」的题再次答错时，解除墓碑以便重新加入
+  words.push(entry);
   saveData();
 }
 // 从 words 中移除一个错题条目（默写错题集合答对后调用）
@@ -3905,14 +3907,8 @@ function syncWrongItem(r) {
     }
     return;
   }
-  if (r.correct === true) {
-    // 普通练习判对：若该词已存在于「错题」集合（同一 word|from|type 键），移出（已掌握）
-    var key = (it.word||'') + '|' + (it.collection||'') + '|' + (it.type||'');
-    for (var i = 0; i < words.length; i++) {
-      if (words[i].collection === '错题' && words[i]._key === key) { _markDeleted(words[i]); words.splice(i, 1); saveData(); break; }
-    }
-    return;
-  }
+  // 普通默写答对不自动移出错题：错题只在「错题练习答对」或手动点「已掌握」时移出，
+  // 避免上次未订正完的错题被下一次普通默写清掉、新错题也无法累加。
   if (r.correct === false || r.skipped) copyToWrongCollection(it);
 }
 

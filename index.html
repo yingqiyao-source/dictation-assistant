@@ -604,8 +604,10 @@ textarea{resize:vertical;min-height:80px}
     <div style="display:flex;gap:8px;flex-wrap:wrap" >
       <button class="btn btn-primary btn-sm" onclick="saveTtsSettingsFromUI()" >保存音频设置</button>
       <button class="btn btn-outline btn-sm" onclick="testTtsService()" >测试连接</button>
+      <button class="btn btn-outline btn-sm" onclick="gcAudioPreview()" >🧹 清理无用语音</button>
     </div>
     <div id="tts-status" style="font-size:12px;color:#888;margin:8px 2px 0" >默认关闭；部署服务并填写地址后启用。</div>
+    <div id="audio-gc-status" style="font-size:12px;color:var(--text2);margin:4px 2px 0;line-height:1.5" ></div>
   </div>
 
   <div id="engine-status" style="font-size:12px;color:#888;margin:10px 2px 0" >默认使用系统语音，瞬时无卡顿；如需离线可选对应引擎</div>
@@ -2956,6 +2958,38 @@ function testTtsService() {
       pullDataFromServer().then(function (changed) { if (changed) showToast('已从 NAS 同步最新词库'); });
     })
     .catch(function (e) { if (st) st.textContent = '❌ 连接失败：' + e.message + '（确认服务已启动、地址正确）'; });
+}
+
+// ===== 孤儿音频清理（按词库引用集 GC，内容 hash 命名保证零误删）=====
+function gcAudioPreview() {
+  var base = _dataBase();
+  var st = document.getElementById('audio-gc-status');
+  if (!base) { if (st) st.textContent = '⚠️ 请先填写并保存 NAS 服务地址'; return; }
+  if (st) st.textContent = '正在检查无用语音…';
+  fetch(base + '/api/audio/gc').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (j) {
+      if (!j.ok) throw new Error(j.error || 'failed');
+      if (!j.orphans || !j.orphans.length) {
+        if (st) st.textContent = '✅ 没有无用语音：' + j.referenced + ' 个文件全部被词条引用。';
+        return;
+      }
+      var mb = (j.freed / 1048576).toFixed(2);
+      if (st) st.textContent = '发现 ' + j.orphans.length + ' 个无用语音（约 ' + mb + ' MB），已引用 ' + j.referenced + ' 个。';
+      if (confirm('将清理 ' + j.orphans.length + ' 个无任何词条引用的语音文件，释放约 ' + mb + ' MB。\n仍被引用的语音会完整保留。确定继续？')) {
+        gcAudioRun(base, st);
+      }
+    }).catch(function (e) { if (st) st.textContent = '❌ 检查失败：' + e.message; });
+}
+function gcAudioRun(base, st) {
+  if (st) st.textContent = '正在清理…';
+  fetch(base + '/api/audio/gc', { method: 'POST' })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (j) {
+      if (!j.ok) throw new Error(j.error || 'failed');
+      var mb = (j.freed / 1048576).toFixed(2);
+      if (st) st.textContent = '✅ 已清理 ' + j.removed + ' 个无用语音，释放约 ' + mb + ' MB（保留 ' + j.referenced + ' 个在用文件）。';
+      showToast('已清理 ' + j.removed + ' 个无用语音');
+    }).catch(function (e) { if (st) st.textContent = '❌ 清理失败：' + e.message; });
 }
 
 // ===== 音频生成（词条 → edge-tts 服务 → 保存并绑定）=====

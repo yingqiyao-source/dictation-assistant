@@ -730,7 +730,7 @@ function onBatchCollChange(sel) {
     openCollEdit('移动到新集合', '', function(finalPath) {
       var n = selectedWordIndices.size;
       if (!confirm('将选中的 ' + n + ' 个词语移动到「' + finalPath + '」？')) return;
-      selectedWordIndices.forEach(function(i){ if (words[i]) words[i].collection = finalPath; });
+      selectedWordIndices.forEach(function(i){ _setWordCollection(words[i], finalPath); });
       saveData();
       sel.value = '';
       sel.innerHTML = '<option value="">移动到...</option>' + getAllCollections().map(function(c) {
@@ -752,7 +752,7 @@ function onBatchCollChange(sel) {
   var idxs = Array.from(selectedWordIndices);
   selectedWordIndices.clear();
   idxs.forEach(function(idx) {
-    if (words[idx]) words[idx].collection = newColl;
+    _setWordCollection(words[idx], newColl);
   });
   saveData();
   sel.value = '';
@@ -769,7 +769,7 @@ function deleteSelectedWords() {
   if (selectedWordIndices.size === 0) return;
   if (!confirm('确定删除选中的 ' + selectedWordIndices.size + ' 个词语？')) return;
   var idxArr = Array.from(selectedWordIndices).sort(function(a,b){return b-a;});
-  idxArr.forEach(function(idx){ words.splice(idx, 1); });
+  idxArr.forEach(function(idx){ _markDeleted(words[idx]); words.splice(idx, 1); });
   selectedWordIndices.clear();
   saveData();
   renderWordList();
@@ -858,7 +858,7 @@ function removeWrongItem(i) {
   var w = wb[i];
   if (!w) return;
   var idx = words.indexOf(w);
-  if (idx >= 0) { words.splice(idx, 1); saveData(); }
+  if (idx >= 0) { _markDeleted(w); words.splice(idx, 1); saveData(); }
   renderWrongBook();
 }
 function clearWrongBook() {
@@ -867,7 +867,7 @@ function clearWrongBook() {
   if (!confirm('确定清空错题集？此操作不可恢复。')) return;
   for (var i = wb.length - 1; i >= 0; i--) {
     var idx = words.indexOf(wb[i]);
-    if (idx >= 0) words.splice(idx, 1);
+    if (idx >= 0) { _markDeleted(wb[i]); words.splice(idx, 1); }
   }
   saveData();
   renderWrongBook();
@@ -1138,7 +1138,7 @@ function moveSelectedToCollection(){
   if(!confirm('将选中的 '+cbs.length+' 个词语移动到 "'+newCol+'"？'))return;
   cbs.forEach(function(cb){
     var idx=parseInt(cb.getAttribute('data-idx'));
-    if(words[idx])words[idx].collection=newCol;
+    _setWordCollection(words[idx], newCol);
   });
   selectedWordIndices.clear();
   saveData();
@@ -1156,6 +1156,25 @@ var _dataSyncReady = false;
 var _dataPushTimer = null;
 var _dataSyncFailedNotified = false;
 var _dataSyncBusy = false;
+// 墓碑：记录已删除/已改掉的词 key，防止合并同步时从 NAS 复活
+var deletedKeys = new Set();
+try { (JSON.parse(localStorage.getItem('dictation_deleted') || '[]') || []).forEach(function(k){ deletedKeys.add(k); }); } catch(e) {}
+
+function _wordKey(w) {
+  return (w.word || '') + '|' + (w.type || '') + '|' + (w.collection || '');
+}
+function _markDeleted(w) { if (w && w.word) deletedKeys.add(_wordKey(w)); }
+function _unmarkDeleted(w) { if (w && w.word) deletedKeys.delete(_wordKey(w)); }
+// 改集合会改变词 key：旧 key 入墓碑、新 key 出墓碑，防止旧集合里的词复活
+function _setWordCollection(w, coll) {
+  if (!w) return;
+  _markDeleted(w);
+  w.collection = coll;
+  _unmarkDeleted(w);
+}
+function _mergeDeletedKeys(arr) {
+  (arr || []).forEach(function(k) { deletedKeys.add(k); });
+}
 
 function _dataBase() {
   if (typeof voiceSettings === 'undefined') return '';
@@ -1164,17 +1183,17 @@ function _dataBase() {
 function saveDataLocalOnly() {
   localStorage.setItem('dictation_words', JSON.stringify(words));
   localStorage.setItem('dictation_history', JSON.stringify(history));
+  localStorage.setItem('dictation_deleted', JSON.stringify(Array.from(deletedKeys)));
   localStorage.setItem('dictation_updated', String(Date.now()));
 }
-function _wordKey(w) {
-  return (w.word || '') + '|' + (w.type || '') + '|' + (w.collection || '');
-}
-// 合并两份词库：保留全部独有条目；同 key 时字段互补，audio 优先保留已有、meaning 优先人工非自动
+// 合并两份词库：保留全部独有条目；同 key 时字段互补，audio 优先保留已有、meaning 优先人工非自动；
+// 已删除/改掉的旧 key（墓碑）一律排除，避免刷新后复活
 function _mergeWords(a, b) {
   var map = {}, order = [];
   function add(w) {
     if (!w || !w.word) return;
     var k = _wordKey(w);
+    if (deletedKeys.has(k)) return;
     if (!map[k]) { map[k] = Object.assign({}, w); order.push(k); return; }
     var cur = map[k];
     if (!cur.audio && w.audio) cur.audio = w.audio;
@@ -1232,11 +1251,13 @@ function pushDataToServer() {
     _fetchServerData(base).then(function (j) {
       var sWords = Array.isArray(j.words) ? j.words : [];
       var sHistory = Array.isArray(j.history) ? j.history : [];
+      // 墓碑不做并集：以最新操作方为准，否则「删后重新添加」会被旧墓碑永久挡住
       var mWords = _mergeWords(sWords, localWords);
       var mHistory = _mergeHistory(sHistory, localHistory);
       return fetch(base + '/api/data', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ words: mWords, history: mHistory, updated: Date.now() })
+        body: JSON.stringify({ words: mWords, history: mHistory,
+          deletedKeys: Array.from(deletedKeys), updated: Date.now() })
       }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function (res) {
           if (!res.ok) throw new Error(res.error || 'save failed');
@@ -1266,6 +1287,14 @@ function pullDataFromServer() {
     _dataSyncFailedNotified = false;
     var sWords = Array.isArray(j.words) ? j.words : [];
     var sHistory = Array.isArray(j.history) ? j.history : [];
+    var sUpdated = j.updated || 0;
+    var lUpdated = parseInt(localStorage.getItem('dictation_updated') || '0', 10) || 0;
+    // 墓碑以较新操作方为准：支持「删后重新添加」撤销墓碑，也能同步其他设备的删除
+    if (sUpdated > lUpdated) {
+      deletedKeys = new Set(Array.isArray(j.deletedKeys) ? j.deletedKeys : []);
+    }
+    var sDeleted = Array.isArray(j.deletedKeys) ? j.deletedKeys : [];
+    var deletedDiff = sDeleted.length !== deletedKeys.size || sDeleted.some(function(k){ return !deletedKeys.has(k); });
     var lWords = words.slice(), lHistory = history.slice();
     var mWords = _mergeWords(lWords, sWords);
     var mHistory = _mergeHistory(lHistory, sHistory);
@@ -1280,10 +1309,11 @@ function pullDataFromServer() {
     renderWordList();
     updateCollectionList();
     if (typeof renderStats === 'function') renderStats();
-    if (addedServer > 0) {
+    if (addedServer > 0 || deletedDiff) {
       return fetch(base + '/api/data', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ words: mWords, history: mHistory, updated: Date.now() })
+        body: JSON.stringify({ words: mWords, history: mHistory,
+          deletedKeys: Array.from(deletedKeys), updated: Date.now() })
       }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function () { return { addedLocal: addedLocal, addedServer: addedServer }; });
     }
@@ -2321,7 +2351,7 @@ function batchMoveViaPicker() {
   openCollEdit('移动到集合', '', function(finalPath) {
     if (!finalPath) return;
     if (!confirm('将选中的 ' + n + ' 个词语移动到「' + finalPath + '」？')) return;
-    selectedWordIndices.forEach(function(i) { if (words[i]) words[i].collection = finalPath; });
+    selectedWordIndices.forEach(function(i) { _setWordCollection(words[i], finalPath); });
     selectedWordIndices.clear();
     saveData(); renderWordList(); updateCollectionList(); updateBatchBar();
     showToast('已移动 ' + n + ' 个词语到「' + finalPath + '」');
@@ -2425,6 +2455,7 @@ function escapeHtml(s) {
 
 function deleteWord(idx) {
   if (!confirm('确定删除？')) return;
+  _markDeleted(words[idx]);
   words.splice(idx, 1);
   saveData();
   renderWordList();
@@ -2432,6 +2463,7 @@ function deleteWord(idx) {
 
 function clearAllData() {
   if (!confirm('确定清除所有数据？')) return;
+  words.forEach(_markDeleted); // 记墓碑，防止 NAS 合并把已清空的词复活
   words = []; // 清除所有词语（含错题集合），与"清除所有数据"语义一致
   history = [];
   saveData();
@@ -2615,6 +2647,9 @@ function saveWord() {
     } else {
       delete newW.audio;
     }
+    // 内容/类型/集合变了则旧 key 记墓碑，防止合并同步时旧词复活；新 key 移出墓碑
+    if (_wordKey(newW) !== _wordKey(oldW)) _markDeleted(oldW);
+    _unmarkDeleted(newW);
     words[editWordIdx] = newW;
     editWordIdx = -1;
     saveData();
@@ -2678,6 +2713,7 @@ function saveWord() {
       }
     }
   }
+  words.forEach(_unmarkDeleted); // 删过的词重新添加时解除墓碑
   saveData();
   closeAddModal();
   renderWordList();
@@ -4026,7 +4062,7 @@ function copyToWrongCollection(item) {
 // 从 words 中移除一个错题条目（默写错题集合答对后调用）
 function removeWrongFromWords(it) {
   var idx = words.indexOf(it);
-  if (idx >= 0) { words.splice(idx, 1); saveData(); }
+  if (idx >= 0) { _markDeleted(it); words.splice(idx, 1); saveData(); }
 }
 // 同步单题结果到错题集合：
 // - 普通练习：答错/跳过 → 复制进「错题」集合（保留 from 原路径）；答对不处理
@@ -4049,7 +4085,7 @@ function syncWrongItem(r) {
     // 普通练习判对：若该词已存在于「错题」集合（同一 word|from|type 键），移出（已掌握）
     var key = (it.word||'') + '|' + (it.collection||'') + '|' + (it.type||'');
     for (var i = 0; i < words.length; i++) {
-      if (words[i].collection === '错题' && words[i]._key === key) { words.splice(i, 1); saveData(); break; }
+      if (words[i].collection === '错题' && words[i]._key === key) { _markDeleted(words[i]); words.splice(i, 1); saveData(); break; }
     }
     return;
   }
@@ -4770,7 +4806,7 @@ function changeCollection(idx) {
   var w=words[idx];
   if(!w){alert("词语不存在");return;}
   openCollEdit('修改集合', w.collection || '', function(finalPath) {
-    w.collection = finalPath;
+    _setWordCollection(w, finalPath);
     saveData();
     renderWordList();
     updateCollectionList();
@@ -4788,7 +4824,8 @@ function deleteCollection(fullPath) {
   var before = words.length;
   words = words.filter(function(w) {
     var c = w.collection || '';
-    return !(c === fullPath || c.indexOf(fullPath + '/') === 0);
+    if (c === fullPath || c.indexOf(fullPath + '/') === 0) { _markDeleted(w); return false; }
+    return true;
   });
   var removed = before - words.length;
   saveData();
@@ -4805,8 +4842,8 @@ function renameCollection(oldPath) {
     if (finalPath === oldPath) { showToast('集合名未改变'); return; }
     words.forEach(function(w) {
       var c = w.collection || '';
-      if (c === oldPath) w.collection = finalPath;
-      else if (c.indexOf(oldPath + '/') === 0) w.collection = finalPath + c.substring(oldPath.length);
+      if (c === oldPath) _setWordCollection(w, finalPath);
+      else if (c.indexOf(oldPath + '/') === 0) _setWordCollection(w, finalPath + c.substring(oldPath.length));
     });
     saveData();
     renderWordList();
@@ -4896,7 +4933,7 @@ function importWords(event){
         // 兼容旧词库：老版本导出的“未分类”是占位值，导入时还原为真正的无集合
         if (w.collection === '未分类') w.collection = '';
         var k = (w.word||'')+'|'+(w.collection||'');
-        if(!keys.has(k)){ existing.push(w); keys.add(k); added++; }
+        if(!keys.has(k)){ existing.push(w); keys.add(k); _unmarkDeleted(w); added++; }
       });
       saveData();
       renderWordList();

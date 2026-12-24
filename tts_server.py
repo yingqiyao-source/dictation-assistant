@@ -15,8 +15,9 @@
     POST /api/tts             生成语音
          请求 JSON: {"text":"春天来了","lang":"zh","voice":"zh-CN-XiaoxiaoNeural","rate":"+0%"}
          返回 JSON: {"ok":true,"file":"<sha256>.mp3","url":"/audio/<sha256>.mp3","cached":true/false}
-    GET  /api/data            读取词库（words / history / updated）
+    GET  /api/data            读取词库（words / history / deletedKeys / updated）
     POST /api/data            保存词库（原子落盘，避免半截文件）
+    POST /api/translate       英译中（免费公网翻译大模型，无需 API key）
 
 依赖：
     pip install "edge-tts>=7.3.1"   （7.3.1+ 适配微软 Sec-MS-GEC v2 鉴权，旧版会 403）
@@ -30,6 +31,8 @@ import re
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -115,6 +118,35 @@ def write_data(words, history, updated, deleted_keys=None):
             json.dump(payload, f, ensure_ascii=False)
         os.replace(tmp, path)
     return payload
+
+
+# 免费公网翻译大模型（B站开源 Index-Translate，35B-A3B，OpenAI 兼容，无需 key）
+TRANSLATE_API = "https://index-translate.bilibili.com/v1/chat/completions"
+TRANSLATE_MODEL = "Index-Translate-35B-A3B"
+TRANSLATE_UA = "Index-Translate-Client/1.0"   # 公网 WAF 要求，否则返回 412
+
+
+def translate_en_to_zh(text):
+    """调用免费公网翻译大模型；失败抛异常由前端降级处理。"""
+    prompt = ("请将以下英文翻译为中文，给出简洁准确的中文释义"
+              "（单词给常用义，句子给通顺译文），只输出翻译结果，不要解释。\n\n" + text)
+    payload = {
+        "model": TRANSLATE_MODEL,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.0,
+        "max_tokens": 512,
+        "chat_template_kwargs": {"enable_thinking": False},
+    }
+    req = urllib.request.Request(
+        TRANSLATE_API,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": TRANSLATE_UA},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    out = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+    return (out or "").strip()
 
 
 def text_hash(text, voice, rate):
@@ -209,6 +241,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = urlparse(self.path).path
+        if p == "/api/translate":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 20000:
+                    self._json({"ok": False, "error": "invalid body length"}, 400)
+                    return
+                data = json.loads(self.rfile.read(length).decode("utf-8"))
+                text = (data.get("text") or "").strip()
+                if not text:
+                    self._json({"ok": False, "error": "empty text"}, 400)
+                    return
+                zh = translate_en_to_zh(text)
+                if not zh:
+                    self._json({"ok": False, "error": "empty translation"}, 502)
+                    return
+                self._json({"ok": True, "text": zh, "source": "index-translate"})
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)}, 502)
+            return
         if p == "/api/data":
             try:
                 length = int(self.headers.get("Content-Length", "0"))

@@ -1611,12 +1611,23 @@ var _translateNoCapability = false; // 本设备确无翻译能力时短路，�
 var _saveDataTimer = null;          // 合并多次写盘
 
 // 两级兜底入口：先浏览器内置，失败再本地模型，再失败由调用方隐藏
+// 第三级（实际优先）：NAS 服务端免费公网翻译大模型，手机/平板/桌面统一可用，无需 API key
+function _translateViaCloud(text) {
+  var base = _dataBase();
+  if (!base) return Promise.reject(new Error('no server'));
+  return fetch(base + '/api/translate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: text, source: 'en', target: 'zh' })
+  }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (j) { if (!j.ok || !j.text) throw new Error(j.error || 'empty'); return j.text; });
+}
 function translateText(text) {
   text = (text || '').trim();
   if (!text) return Promise.reject(new Error('empty'));
   if (Object.prototype.hasOwnProperty.call(_translateCache, text)) return Promise.resolve(_translateCache[text]);
-  if (_translateNoCapability) return Promise.reject(new Error('no capability'));
-  return _translateViaBrowser(text)
+  if (_translateNoCapability && !_dataBase()) return Promise.reject(new Error('no capability'));
+  return _translateViaCloud(text)
+    .catch(function () { return _translateViaBrowser(text); })
     .catch(function () { return _translateViaLocal(text); })
     .then(function (out) {
       out = (out || '').trim();
@@ -1624,7 +1635,7 @@ function translateText(text) {
       return out;
     })
     .catch(function (e) {
-      if (_translatorUnsupported && (!translateSettings.enabled || _localUnsupported)) _translateNoCapability = true;
+      if (_translatorUnsupported && (!translateSettings.enabled || _localUnsupported) && !_dataBase()) _translateNoCapability = true;
       throw e;
     });
 }
@@ -1647,7 +1658,7 @@ function _pumpTranslate() {
 }
 
 function enqueueTranslate(text, onDone) {
-  if (_translateNoCapability) { try { onDone(null, 'err'); } catch (e) {} return; }
+  if (_translateNoCapability && !_dataBase()) { try { onDone(null, 'err'); } catch (e) {} return; }
   _trPendings.push({ text: text, onDone: onDone });
   _pumpTranslate();
 }
@@ -1706,7 +1717,7 @@ function batchTranslateMeanings() {
     });
   }).catch(function () {
     _translateNoCapability = true;
-    if (st) st.textContent = '⚠️ 当前设备无法自动翻译：请用桌面 Chrome / Edge 138+，或在「语音」页启用并部署本地翻译模型。也可手动填写中文释义，或导入已翻译好的数据。';
+    if (st) st.textContent = '⚠️ 翻译失败：请确认 NAS 服务（http://192.168.8.88:8765）正常运行且可访问 index-translate.bilibili.com；或手动填写中文释义。';
   });
 }
 

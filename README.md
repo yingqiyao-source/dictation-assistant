@@ -135,7 +135,9 @@ python3 tts_server.py --port 8765 --dir ./audio
 - **单条**：添加词条后自动异步补生成（静默，失败不影响录入）。
 - **批量**：词语管理页「🎙️ 批量生成语音」按钮，为所有已录入但无音频的词条逐个生成，带进度、可中断、失败可重试。
 
-接口：`GET /api/health`、`GET /api/voices`、`POST /api/tts`、`GET /audio/<hash>.mp3`、`GET/POST /api/data`（词库持久化）、`POST /api/translate`（英译中）。
+接口：`GET /api/health`、`GET /api/voices`、`POST /api/tts`、`GET /audio/<hash>.mp3`、`GET/POST /api/data`（词库持久化）、`POST /api/translate`（英译中）、`GET/POST /api/audio/gc`（孤儿音频预览/清理）。
+
+**孤儿音频清理**：音频按内容 hash 命名，删词/改词后旧文件不会自动删除。在「语音」页点「🧹 清理无用语音」，服务端按词库 `audio` 引用集找出无引用文件，先预览数量与体积、确认后清理，零误删。
 
 **自动翻译（免费云端大模型）**：NAS 服务代理 B站开源 `Index-Translate-35B-A3B` 免费公网 API（OpenAI 兼容，无需注册/API key，国内直连），手机/平板/桌面统一可用；断网或 NAS 不可用时自动降级到浏览器内置 Translator / 本地模型。
 

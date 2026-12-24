@@ -18,6 +18,8 @@
     GET  /api/data            读取词库（words / history / deletedKeys / updated）
     POST /api/data            保存词库（原子落盘，避免半截文件）
     POST /api/translate       英译中（免费公网翻译大模型，无需 API key）
+    GET  /api/audio/gc        预览孤儿音频（dry-run）
+    POST /api/audio/gc        清理无任何词条引用的孤儿音频
 
 依赖：
     pip install "edge-tts>=7.3.1"   （7.3.1+ 适配微软 Sec-MS-GEC v2 鉴权，旧版会 403）
@@ -149,6 +151,32 @@ def translate_en_to_zh(text):
     return (out or "").strip()
 
 
+def audio_gc(dry_run=True):
+    """按词库引用集清理孤儿音频（内容 hash 命名，只删无任何词条引用的文件）。"""
+    d = read_data()
+    refs = set()
+    for w in d.get("words", []):
+        if isinstance(w, dict) and w.get("audio"):
+            refs.add(os.path.basename(str(w["audio"])))
+    if not os.path.isdir(AUDIO_DIR):
+        return {"ok": True, "total": 0, "referenced": len(refs), "orphans": [], "removed": 0, "freed": 0}
+    files = [f for f in os.listdir(AUDIO_DIR)
+             if re.fullmatch(r'[0-9a-f]{24}\.mp3', f) and os.path.isfile(os.path.join(AUDIO_DIR, f))]
+    orphans = sorted(set(files) - refs)
+    freed = sum(os.path.getsize(os.path.join(AUDIO_DIR, f)) for f in orphans)
+    removed = 0
+    if not dry_run:
+        for f in orphans:
+            try:
+                os.remove(os.path.join(AUDIO_DIR, f))
+                removed += 1
+            except OSError as e:
+                print("[gc] 删除失败 %s: %s" % (f, e), file=sys.stderr)
+    return {"ok": True, "total": len(files), "referenced": len(refs & set(files)),
+            "orphans": orphans, "removed": removed, "freed": freed,
+            "dryRun": dry_run}
+
+
 def text_hash(text, voice, rate):
     """内容+音色+语速 决定文件名：任一变化即生成新文件，天然防错配。"""
     raw = (text + "|" + voice + "|" + rate).encode("utf-8")
@@ -230,6 +258,8 @@ class Handler(BaseHTTPRequestHandler):
             d = read_data()
             d["ok"] = True
             self._json(d)
+        elif p == "/api/audio/gc":
+            self._json(audio_gc(dry_run=True))
         elif p.startswith("/audio/"):
             name = os.path.basename(p)
             if not re.fullmatch(r'[0-9a-f]{24}\.mp3', name):
@@ -241,6 +271,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = urlparse(self.path).path
+        if p == "/api/audio/gc":
+            self._json(audio_gc(dry_run=False))
+            return
         if p == "/api/translate":
             try:
                 length = int(self.headers.get("Content-Length", "0"))

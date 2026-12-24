@@ -547,40 +547,6 @@ textarea{resize:vertical;min-height:80px}
   </div>
 
   <div class="card" style="margin-top:12px" >
-    <h3 style="margin-bottom:12px" >🌐 本地翻译模型（英文释义兜底）</h3>
-    <div style="font-size:12px;color:var(--text2);margin-bottom:10px" >启用后，手机 / 安卓 App / 旧浏览器也能自动把英文单词、句子翻译成中文（覆盖桌面浏览器内置翻译之外的设备）。模型从 NAS 按需加载，不进安装包；默认关闭。</div>
-    <div style="margin-bottom:12px" >
-      <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text2)" >
-        <input type="checkbox" id="translate-enabled" onchange="onTranslateSettingChange()" > 启用本地翻译模型（第二级兜底）
-      </label>
-    </div>
-    <div style="margin-bottom:12px" >
-      <label style="font-size:13px;color:var(--text2)" >transformers.js 库路径</label>
-      <input id="translate-lib" style="margin-top:4px;width:100%;box-sizing:border-box" placeholder="vendor/translate/transformers.min.js" oninput="onTranslateSettingChange()" >
-    </div>
-    <div style="margin-bottom:12px" >
-      <label style="font-size:13px;color:var(--text2)" >opus-mt-en-zh 模型目录</label>
-      <input id="translate-model" style="margin-top:4px;width:100%;box-sizing:border-box" placeholder="vendor/translate/opus-mt-en-zh/" oninput="onTranslateSettingChange()" >
-    </div>
-    <div style="margin-bottom:12px;display:flex;gap:12px" >
-      <div style="flex:1" >
-        <label style="font-size:13px;color:var(--text2)" >量化类型</label>
-        <select id="translate-dtype" style="margin-top:4px;width:100%" onchange="onTranslateSettingChange()" >
-          <option value="q8">q8（量化·约 80-180MB，推荐）</option>
-          <option value="fp32">fp32（全精度·更大）</option>
-        </select>
-      </div>
-      <div style="flex:1" >
-        <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text2);height:32px;margin-top:20px" >
-          <input type="checkbox" id="translate-webgpu" onchange="onTranslateSettingChange()" > 使用 WebGPU
-        </label>
-      </div>
-    </div>
-    <div id="translate-status" style="font-size:12px;color:#888;margin:4px 2px 8px" >默认关闭；部署模型后勾选「启用」即可生效。</div>
-    <button class="btn btn-primary btn-sm" onclick="saveTranslateSettingsFromUI()" >保存翻译设置</button>
-  </div>
-
-  <div class="card" style="margin-top:12px" >
     <h3 style="margin-bottom:12px" >🎙️ 预生成音频（高质量神经语音）</h3>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px" >录入时把词语/句子转成高质量音频存到 NAS，朗读时优先播放。无需 API key，音质稳定、全设备一致。需先部署 edge-tts 服务。</div>
     <div style="margin-bottom:12px" >
@@ -1174,10 +1140,6 @@ function _setWordCollection(w, coll) {
   w.collection = coll;
   _unmarkDeleted(w);
 }
-function _mergeDeletedKeys(arr) {
-  (arr || []).forEach(function(k) { deletedKeys.add(k); });
-}
-
 function _dataBase() {
   if (typeof voiceSettings === 'undefined') return '';
   return (voiceSettings.ttsBase || '').trim().replace(/\/+$/, '');
@@ -1353,7 +1315,7 @@ function switchPage(page) {
   if (page === 'stats') renderStats();
   if (page === 'wrongbook') renderWrongBook();
   if (page === 'dictation') { updateCollectionList(); initVoiceSettings(); }
-  if (page === 'voice') { initVoiceSettings(); populateTranslateSettings(); populateTtsSettings(); }
+  if (page === 'voice') { initVoiceSettings(); populateTtsSettings(); }
   if (page === 'preview') { renderPreviewCollections(); buildPreviewList(); }
 }
 
@@ -1450,86 +1412,11 @@ function togglePrevColl(el) {
 function previewSelAll() { _previewAll = true; _previewSelected.clear(); renderPreviewCollections(); buildPreviewList(); }
 function previewClearAll() { _previewAll = false; _previewSelected.clear(); renderPreviewCollections(); buildPreviewList(); }
 
-// ===== 浏览器内置翻译（en->zh）渐进增强 =====
-// 手动录入的 meaning 优先；未填时，桌面 Chrome/Edge 138+ 用浏览器内置 Translator 在设备内自动翻译（免费、离线、不联网、不发外部）。
-// 不支持的浏览器（手机/WebView/旧版）优雅降级：隐藏中文，不报错。
-// ===== 英文释义自动翻译（两级兜底，渐进增强） =====
-// 第一级：浏览器内置 Translator API（Chrome/Edge 138+ 桌面，免费/离线/隐私），不支持则降级。
-// 第二级：本地 transformers.js + opus-mt-en-zh INT8 模型（覆盖手机 / WebView / 旧浏览器），运行时从 NAS 懒加载，绝不进 APK。
-// 两级都不可用（或未部署模型）→ 隐藏中文，不报错。
-//
-// 部署第二级所需（详见 README「本地翻译模型」一节，或用 tools/fetch_translate_model.sh 一键拉取）：
-//   1) 把 transformers.js v3 的 ESM 构建放到 libUrl（默认 vendor/translate/transformers.min.js）
-//   2) 把 Xenova/opus-mt-en-zh 的 ONNX 模型目录放到 modelUrl（默认 vendor/translate/opus-mt-en-zh/）
-// 以下常量初始为默认值，loadTranslateSettings() 会用「语音」页里保存的设置覆盖（无需改代码）。
-var TRANSLATE_LIB_URL = 'vendor/translate/transformers.min.js'; // transformers.js v3 (ESM)，需自行下载托管到 NAS
-var TRANSLATE_MODEL_URL = 'vendor/translate/opus-mt-en-zh/';     // 本地 opus-mt-en-zh 模型目录
-var TRANSLATE_DTYPE = 'q8';                                      // 与模型文件匹配：量化版 'q8'，fp32 版 'fp32'
-var TRANSLATE_USE_WEBGPU = false;                                // WebView/手机用 wasm 更稳；桌面可试 true 走 webgpu
-
-// 本地翻译模型设置（用户在「语音」页设置，存本机 localStorage，覆盖上面常量，无需改代码）
-var translateSettings = {
-  enabled: false,
-  libUrl: 'vendor/translate/transformers.min.js',
-  modelUrl: 'vendor/translate/opus-mt-en-zh/',
-  dtype: 'q8',
-  useWebgpu: false
-};
-function loadTranslateSettings() {
-  try {
-    var s = JSON.parse(localStorage.getItem('dictation_translate_settings') || '{}');
-    if (s && typeof s === 'object') {
-      if (typeof s.enabled === 'boolean') translateSettings.enabled = s.enabled;
-      if (typeof s.libUrl === 'string' && s.libUrl) translateSettings.libUrl = s.libUrl;
-      if (typeof s.modelUrl === 'string' && s.modelUrl) translateSettings.modelUrl = s.modelUrl;
-      if (typeof s.dtype === 'string' && s.dtype) translateSettings.dtype = s.dtype;
-      if (typeof s.useWebgpu === 'boolean') translateSettings.useWebgpu = s.useWebgpu;
-    }
-  } catch (e) {}
-  TRANSLATE_LIB_URL = translateSettings.libUrl;
-  TRANSLATE_MODEL_URL = translateSettings.modelUrl;
-  TRANSLATE_DTYPE = translateSettings.dtype;
-  TRANSLATE_USE_WEBGPU = translateSettings.useWebgpu;
-}
-function saveTranslateSettings() {
-  translateSettings.libUrl = TRANSLATE_LIB_URL = (translateSettings.libUrl || 'vendor/translate/transformers.min.js');
-  translateSettings.modelUrl = TRANSLATE_MODEL_URL = (translateSettings.modelUrl || 'vendor/translate/opus-mt-en-zh/');
-  translateSettings.dtype = TRANSLATE_DTYPE = (translateSettings.dtype || 'q8');
-  translateSettings.useWebgpu = TRANSLATE_USE_WEBGPU = !!translateSettings.useWebgpu;
-  _localLib = null; _localTranslator = null; _localUnsupported = false; // 重置缓存，下次用新路径重新加载
-  _translatorUnsupported = false; _translatorReady = null; _translateNoCapability = false; // 允许按新设置重新探测
-  try { localStorage.setItem('dictation_translate_settings', JSON.stringify(translateSettings)); } catch (e) {}
-}
-// 进入语音页时回填 UI
-function populateTranslateSettings() {
-  try {
-    var e = document.getElementById('translate-enabled'); if (e) e.checked = !!translateSettings.enabled;
-    var l = document.getElementById('translate-lib'); if (l) l.value = translateSettings.libUrl;
-    var m = document.getElementById('translate-model'); if (m) m.value = translateSettings.modelUrl;
-    var d = document.getElementById('translate-dtype'); if (d) d.value = translateSettings.dtype;
-    var w = document.getElementById('translate-webgpu'); if (w) w.checked = !!translateSettings.useWebgpu;
-  } catch (e2) {}
-}
-function onTranslateSettingChange() {
-  translateSettings.enabled = !!document.getElementById('translate-enabled').checked;
-  translateSettings.libUrl = (document.getElementById('translate-lib').value || '').trim() || 'vendor/translate/transformers.min.js';
-  translateSettings.modelUrl = (document.getElementById('translate-model').value || '').trim() || 'vendor/translate/opus-mt-en-zh/';
-  translateSettings.dtype = document.getElementById('translate-dtype').value;
-  translateSettings.useWebgpu = !!document.getElementById('translate-webgpu').checked;
-}
-function saveTranslateSettingsFromUI() {
-  onTranslateSettingChange();
-  saveTranslateSettings();
-  var st = document.getElementById('translate-status');
-  if (st) st.textContent = '已保存' + (translateSettings.enabled ? '：本地翻译模型已启用，未填中文的英文条目将自动翻译' : '：本地翻译模型已关闭，仅桌面浏览器内置翻译生效');
-}
-loadTranslateSettings();
-
+// ===== 英文释义自动翻译（云端优先 + 浏览器内置兜底） =====
+// 手动录入的 meaning 优先；未填时先经 NAS 免费云端翻译大模型，NAS 不可用时降级到
+// 桌面 Chrome/Edge 138+ 内置 Translator API（免费/离线）；都不支持则隐藏中文，不报错。
 var _translatorReady = null;
 var _translatorUnsupported = false;
-var _localLib = null;
-var _localTranslator = null;
-var _localUnsupported = false;
 var _translateCache = {};
 var _trPendings = [];
 var _trRunning = 0;
@@ -1557,63 +1444,17 @@ function _getTranslator() {
   return _translatorReady;
 }
 
-// ---- 第二级：本地 transformers.js + opus-mt-en-zh ----
-function _loadTransformersLib() {
-  if (_localUnsupported) return Promise.reject(new Error('lib unsupported'));
-  if (_localLib) return Promise.resolve(_localLib);
-  // 动态加载本地托管的 transformers.js（ESM）。file:// 或不支持动态 import 时抛错 → 自动降级
-  return import(TRANSLATE_LIB_URL).then(function (mod) {
-    _localLib = mod;
-    return mod;
-  }).catch(function (e) {
-    _localUnsupported = true;
-    throw e;
-  });
-}
-
-function _getLocalTranslator() {
-  if (!translateSettings.enabled) return Promise.reject(new Error('local disabled'));
-  if (_localUnsupported) return Promise.reject(new Error('local unsupported'));
-  if (_localTranslator) return _localTranslator;
-  _localTranslator = _loadTransformersLib().then(function (mod) {
-    try {
-      if (mod.env && mod.env.wasm && typeof mod.env.wasm.wasmPaths === 'string') {
-        mod.env.wasm.wasmPaths = TRANSLATE_LIB_URL.replace(/[^/]*$/, ''); // onnxruntime-web 同目录取 .wasm
-      }
-    } catch (e) {}
-    return mod.pipeline('translation', TRANSLATE_MODEL_URL, {
-      device: TRANSLATE_USE_WEBGPU ? 'webgpu' : 'wasm',
-      dtype: TRANSLATE_DTYPE
-    });
-  }).catch(function (e) {
-    _localUnsupported = true;
-    _localTranslator = null;
-    throw e;
-  });
-  return _localTranslator;
-}
-
 function _translateViaBrowser(text) {
   return _getTranslator().then(function (t) { return t.translate(text); }).then(function (r) {
     return (r || '').trim();
   });
 }
 
-function _translateViaLocal(text) {
-  return _getLocalTranslator().then(function (lt) {
-    return lt(text).then(function (r) {
-      var arr = Array.isArray(r) ? r : [r];
-      var s = arr[0] && (arr[0].translation_text || arr[0].translation || arr[0].text);
-      return (s || '').toString().trim();
-    });
-  });
-}
-
 var _translateNoCapability = false; // 本设备确无翻译能力时短路，避免反复排队
 var _saveDataTimer = null;          // 合并多次写盘
 
-// 两级兜底入口：先浏览器内置，失败再本地模型，再失败由调用方隐藏
-// 第三级（实际优先）：NAS 服务端免费公网翻译大模型，手机/平板/桌面统一可用，无需 API key
+// 翻译入口：优先 NAS 免费云端大模型，失败降级浏览器内置 Translator
+// 两级都不可用则隐藏中文，不报错
 function _translateViaCloud(text) {
   var base = _dataBase();
   if (!base) return Promise.reject(new Error('no server'));
@@ -1630,14 +1471,13 @@ function translateText(text) {
   if (_translateNoCapability && !_dataBase()) return Promise.reject(new Error('no capability'));
   return _translateViaCloud(text)
     .catch(function () { return _translateViaBrowser(text); })
-    .catch(function () { return _translateViaLocal(text); })
     .then(function (out) {
       out = (out || '').trim();
       _translateCache[text] = out;
       return out;
     })
     .catch(function (e) {
-      if (_translatorUnsupported && (!translateSettings.enabled || _localUnsupported) && !_dataBase()) _translateNoCapability = true;
+      if (_translatorUnsupported && !_dataBase()) _translateNoCapability = true;
       throw e;
     });
 }
@@ -2032,43 +1872,6 @@ function toggleCollOption(el) {
 
 // Tree collapse state for dict settings page
 var dictCollapsedCollections = new Set();
-function toggleDictCollection(collPath) {
-  var id = 'dcg-' + collPath.replace(/\s/g, '_').replace(/\//g, '__');
-  var el = document.getElementById(id);
-  if (!el) return;
-  var body = el.querySelector('.collection-body');
-  var arrow = el.querySelector('.coll-arrow');
-  var expand = el.querySelector('.coll-expand');
-  if (!body) return;
-  var collapsed = body.style.display === 'none';
-  if (collapsed) {
-    body.style.display = 'block';
-    if (arrow) arrow.classList.add('open');
-    if (expand) expand.textContent = '收起';
-    dictCollapsedCollections.delete(collPath);
-  } else {
-    body.style.display = 'none';
-    if (arrow) arrow.classList.remove('open');
-    if (expand) expand.textContent = '展开';
-    dictCollapsedCollections.add(collPath);
-  }
-}
-
-function handleCollectionSelect(sel) {
-  if (sel.value === '__new__') {
-    sel.value = ''; // reset to placeholder
-    openCollEdit('新建集合', '', function(finalPath) {
-      if (!finalPath) return;
-      var opt = findOptionByValue(sel, finalPath);
-      if (!opt) {
-        opt = document.createElement('option');
-        opt.value = finalPath; opt.textContent = finalPath;
-        sel.appendChild(opt);
-      }
-      sel.value = finalPath;
-    });
-  }
-}
 // ===== Collection Editor (replaces slash-typing with a parent dropdown) =====
 var collEditCallback = null;
 function createCollEditModal() {
@@ -3130,21 +2933,6 @@ function _splitByLang(text) {
   return runs;
 }
 // 英文长句按从句分句朗读（在逗号/分号/连词处断开并保留标点），弱引擎语调更自然
-function _segmentEnglish(text) {
-  var t = (text || '').trim();
-  if (!t || !/[,.!?;:]/.test(t)) return [t];
-  var raw = t.split(/([,.!?;:]+)/);
-  var segs = [], buf = '';
-  for (var i = 0; i < raw.length; i++) {
-    var s = raw[i];
-    if (!s || !s.trim().length) continue;
-    if (/^[,.!?;:]+$/.test(s)) { buf += s; }
-    else { if (buf.trim().length) segs.push(buf.trim()); buf = s; }
-  }
-  if (buf.trim().length) segs.push(buf.trim());
-  return segs.length ? segs : [t];
-}
-
 // 顺序播放队列：避免浏览器原生队列在 cancel 后丢音，也便于云端/本地混排
 var _speechQueue = [];
 var _speechBusy = false;
@@ -3425,16 +3213,7 @@ function checkOfflineVendor() {
     if (d) _setEngineStatus('⚠️ 离线语音模型未就绪：' + d + '（已自动使用系统/云端语音）');
   });
 }
-function _hasWebGPU() {
-  try { return !!(typeof navigator !== 'undefined' && navigator.gpu && navigator.gpu.requestAdapter); } catch (e) { return false; }
-}
 // iPad/iPhone 上 WebGPU 尚不成熟、易卡死；这类设备强制走 wasm（稳定，仅略慢），桌面独显才用 webgpu
-function _isIOS() {
-  try {
-    var ua = (navigator.userAgent || '').toLowerCase();
-    return /iphone|ipad|ipod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  } catch (e) { return false; }
-}
 function _resolveEngine() {
   // 离线开源引擎现仅 Piper（英文）可用；中文离线由 Sherpa 单独处理
   return (voiceSettings.engineEn === 'piper') ? 'piper' : 'system';
@@ -4512,80 +4291,6 @@ function mergeHwImages(dataUrls, vertical) {
   });
 }
 
-async function autoGradeHw(dataUrl, item) {
-  try {
-    var processedUrl = await preprocessHwImage(dataUrl);
-    var lang = item.type === 'en' || item.type === 'en-sentence' ? 'eng' : 'chi_sim';
-    console.log('[autoGrade] processedUrl len:', processedUrl ? processedUrl.length : 0, 'lang:', lang);
-    var psm = item.word.length <= 1 ? 10 : (item.word.length <= 4 ? 6 : 3);
-    var result = await Tesseract.recognize(processedUrl, lang, { psm: psm });
-    console.log('[autoGrade] text:', result.data ? result.data.text : 'NO_DATA');
-    var text = result.data.text.trim();
-    if (lang === 'eng') text = text.replace(/[^a-zA-Z\s\'-]/g, '').trim();
-    var score = matchScore(text, item.word);
-    return { text: text, score: score };
-  } catch(e) {
-    return { text: '[识别失败]', score: 0 };
-  }
-}
-
-function preprocessHwImage(dataUrl) {
-  return new Promise(function(resolve) {
-    var img = new Image();
-    img.onload = function() {
-      // Scale up 2x for better OCR
-      var sw = img.width * 2, sh = img.height * 2;
-      var canvas = document.createElement('canvas');
-      canvas.width = sw; canvas.height = sh;
-      var ctx = canvas.getContext('2d');
-      // Fill white background
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, sw, sh);
-      // Draw scaled up image
-      ctx.drawImage(img, 0, 0, sw, sh);
-      var imgData = ctx.getImageData(0, 0, sw, sh);
-      // For handwriting: invert to white text on black background (helps Tesseract)
-      for (var i = 0; i < imgData.data.length; i += 4) {
-        var r = imgData.data[i], g = imgData.data[i+1], b = imgData.data[i+2];
-        var gray = r * 0.299 + g * 0.587 + b * 0.114;
-        // Invert: ink becomes white (255), background becomes black (0)
-        var v = gray < 200 ? 255 : 0;
-        imgData.data[i] = v; imgData.data[i+1] = v; imgData.data[i+2] = v;
-      }
-      ctx.putImageData(imgData, 0, 0);
-      resolve(canvas.toDataURL('image/png'));
-    };
-    img.src = dataUrl;
-  });
-}
-
-
-function matchScore(a, b) {
-  a = a.trim(); b = b.trim();
-  if (!a || !b) return 0;  // empty input never counts as correct
-  if (a === b) return 1.0;
-  if (a.indexOf(b) !== -1) return 0.9;
-  if (b.indexOf(a) !== -1) return 0.85;
-  var maxLen = Math.max(a.length, b.length);
-  if (maxLen === 0) return 1.0;
-  var dist = levenshtein(a, b);
-  var ratio = 1 - dist / maxLen;
-  return ratio >= 0.6 ? ratio : 0;
-}
-
-function levenshtein(a, b) {
-  var m = a.length, n = b.length;
-  var d = [];
-  for (var i = 0; i <= m; i++) { d[i] = [i]; }
-  for (var j = 0; j <= n; j++) { d[0][j] = j; }
-  for (var i = 1; i <= m; i++) {
-    for (var j = 1; j <= n; j++) {
-      var cost = a[i-1] === b[j-1] ? 0 : 1;
-      d[i][j] = Math.min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+cost);
-    }
-  }
-  return d[m][n];
-}
 
 // 将当前手写画布暂存为草稿（取消/返回后可恢复），按 dictIdx 存各画布 dataURL
 function hwSaveDraft() {
@@ -4747,10 +4452,6 @@ function capturePhoto() {
   }
 }
 
-function stopCamera() {
-  if (cameraStream) { cameraStream.getTracks().forEach(function(t) { t.stop(); }); cameraStream = null; }
-}
-
 function retakePhoto() { capturePhoto(); }
 
 function handleFileSelect(e) {
@@ -4803,7 +4504,6 @@ renderWordList();
 updateCollectionList();
 loadVoiceSettings();
 initVoiceSettings();
-populateTranslateSettings();
 populateTtsSettings();
 pullDataFromServer(); // 从 NAS 同步词库（配了服务地址时自动启用）
 checkServeMode();

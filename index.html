@@ -874,6 +874,7 @@ function clearWrongBook() {
 }
 
 function showWpItem() {
+  wpResetEraser();
   if (wpIdx >= wpList.length) {
     alert('订正完成！🎉');
     wpBack();
@@ -912,12 +913,43 @@ function wpOpenHw() {
   wpCtx.fillStyle = '#fafafa';
   wpCtx.fillRect(0, 0, wpCanvas.width, wpCanvas.height);
   wpCanvas.ontouchstart = function(e) { e.preventDefault(); wpDraw=true; var p=wpPos(e); wpLx=p.x; wpLy=p.y; };
-  wpCanvas.ontouchmove = function(e) { if(!wpDraw)return; e.preventDefault(); var p=wpPos(e); wpCtx.beginPath(); wpCtx.moveTo(wpLx,wpLy); wpCtx.lineTo(p.x,p.y); wpCtx.stroke(); wpLx=p.x; wpLy=p.y; };
+  wpCanvas.ontouchmove = function(e) { if(!wpDraw)return; e.preventDefault(); var p=wpPos(e); wpApplyBrush(); wpCtx.beginPath(); wpCtx.moveTo(wpLx,wpLy); wpCtx.lineTo(p.x,p.y); wpCtx.stroke(); wpLx=p.x; wpLy=p.y; };
   wpCanvas.ontouchend = function() { wpDraw=false; };
   wpCanvas.onmousedown = function(e) { wpDraw=true; var p=wpPos(e); wpLx=p.x; wpLy=p.y; };
-  wpCanvas.onmousemove = function(e) { if(!wpDraw)return; var p=wpPos(e); wpCtx.beginPath(); wpCtx.moveTo(wpLx,wpLy); wpCtx.lineTo(p.x,p.y); wpCtx.stroke(); wpLx=p.x; wpLy=p.y; };
+  wpCanvas.onmousemove = function(e) { if(!wpDraw)return; var p=wpPos(e); wpApplyBrush(); wpCtx.beginPath(); wpCtx.moveTo(wpLx,wpLy); wpCtx.lineTo(p.x,p.y); wpCtx.stroke(); wpLx=p.x; wpLy=p.y; };
   wpCanvas.onmouseup = function() { wpDraw=false; };
   wpCanvas.onmouseleave = function() { wpDraw=false; };
+  wpApplyBrush();
+}
+
+var wpEraser = false;
+var wpEraserSize = 10;
+function wpApplyBrush() {
+  if (!wpCtx) return;
+  wpCtx.globalCompositeOperation = 'source-over';
+  wpCtx.strokeStyle = wpEraser ? '#fafafa' : '#212121';
+  wpCtx.lineWidth = wpEraser ? wpEraserSize * 2 : 4;
+}
+function toggleWpEraser() {
+  wpEraser = !wpEraser;
+  var btn = document.getElementById('wp-eraser-btn');
+  if (btn) { btn.className = wpEraser ? 'btn btn-danger' : 'btn btn-outline'; btn.textContent = wpEraser ? '✏️ 橡皮（已开启）' : '🧽 橡皮'; }
+  var esEl = document.getElementById('wp-eraser-size');
+  if (esEl) esEl.style.display = wpEraser ? 'flex' : 'none';
+  wpApplyBrush();
+}
+function setWpEraserSize(v) {
+  wpEraserSize = parseInt(v) || 10;
+  var lbl = document.getElementById('wp-eraser-size-val');
+  if (lbl) lbl.textContent = wpEraserSize;
+  wpApplyBrush();
+}
+function wpResetEraser() {
+  wpEraser = false;
+  var btn = document.getElementById('wp-eraser-btn');
+  if (btn) { btn.className = 'btn btn-outline'; btn.textContent = '🧽 橡皮'; }
+  var esEl = document.getElementById('wp-eraser-size');
+  if (esEl) esEl.style.display = 'none';
 }
 
 function wpPos(e) {
@@ -1018,10 +1050,10 @@ function showCpItem() {
         return {x:(e.clientX-r.left)*sx, y:(e.clientY-r.top)*sy};
       }
       c.ontouchstart = function(e){e.preventDefault();drawing=true;var p=pos(e);lx=p.x;ly=p.y;};
-      c.ontouchmove = function(e){if(!drawing)return;e.preventDefault();var p=pos(e);ctx.globalCompositeOperation = cpEraser ? 'destination-out' : 'source-over';ctx.lineWidth = cpEraser ? cpEraserSize*2 : 3;ctx.beginPath();ctx.moveTo(lx,ly);ctx.lineTo(p.x,p.y);ctx.stroke();lx=p.x;ly=p.y;};
+      c.ontouchmove = function(e){if(!drawing)return;e.preventDefault();var p=pos(e);ctx.globalCompositeOperation='source-over';ctx.strokeStyle = cpEraser ? '#fafafa' : '#212121';ctx.lineWidth = cpEraser ? cpEraserSize*2 : 3;ctx.beginPath();ctx.moveTo(lx,ly);ctx.lineTo(p.x,p.y);ctx.stroke();lx=p.x;ly=p.y;};
       c.ontouchend = function(){drawing=false;};
       c.onmousedown = function(e){drawing=true;var p=pos(e);lx=p.x;ly=p.y;};
-      c.onmousemove = function(e){if(!drawing)return;var p=pos(e);ctx.globalCompositeOperation = cpEraser ? 'destination-out' : 'source-over';ctx.lineWidth = cpEraser ? cpEraserSize*2 : 3;ctx.beginPath();ctx.moveTo(lx,ly);ctx.lineTo(p.x,p.y);ctx.stroke();lx=p.x;ly=p.y;};
+      c.onmousemove = function(e){if(!drawing)return;var p=pos(e);ctx.globalCompositeOperation='source-over';ctx.strokeStyle = cpEraser ? '#fafafa' : '#212121';ctx.lineWidth = cpEraser ? cpEraserSize*2 : 3;ctx.beginPath();ctx.moveTo(lx,ly);ctx.lineTo(p.x,p.y);ctx.stroke();lx=p.x;ly=p.y;};
       c.onmouseup = function(){drawing=false;};
       c.onmouseleave = function(){drawing=false;};
     });
@@ -1042,7 +1074,7 @@ function cpBack() {
   wp.id = 'page-wrong-practice';
   wp.className = 'practice-page';
   wp.style.display = 'none';
-  wp.innerHTML = '<h2>📝 订正错题</h2><div class="practice-counter" id="wp-counter">1/3</div><div class="practice-word" id="wp-word">--</div><div class="practice-hint">听读音，写出正确词语</div><div id="wp-hw-area" style="margin:16px 0"></div><div class="practice-actions"><button class="btn btn-outline" onclick="wpRetry()">🔊 重新朗读</button><button class="btn btn-primary" onclick="wpSubmit()">下一题</button><button class="btn btn-outline" onclick="wpBack()">返回</button></div>';
+  wp.innerHTML = '<h2>📝 订正错题</h2><div class="practice-counter" id="wp-counter">1/3</div><div class="practice-word" id="wp-word">--</div><div class="practice-hint">听读音，写出正确词语</div><div id="wp-hw-area" style="margin:16px 0"></div><div id="wp-eraser-size" style="display:none;align-items:center;gap:10px;margin:10px 2px"><span style="font-size:13px;color:var(--text2);white-space:nowrap">橡皮大小</span><input type="range" id="wp-eraser-range" min="6" max="48" value="10" oninput="setWpEraserSize(this.value)" style="flex:1;accent-color:var(--primary)"><span id="wp-eraser-size-val" style="font-size:13px;min-width:36px;text-align:right;color:var(--text)">10</span></div><div class="practice-actions"><button class="btn btn-outline" onclick="wpRetry()">🔊 重新朗读</button><button class="btn btn-outline" id="wp-eraser-btn" onclick="toggleWpEraser()">🧽 橡皮</button><button class="btn btn-primary" onclick="wpSubmit()">下一题</button><button class="btn btn-outline" onclick="wpBack()">返回</button></div>';
   d.parentNode.insertBefore(wp, d.nextSibling);
   var cp = document.createElement('div');
   cp.id = 'page-copy-practice';
@@ -1062,20 +1094,11 @@ function toggleCpEraser() {
   }
   var esEl = document.getElementById('cp-eraser-size');
   if (esEl) esEl.style.display = cpEraser ? 'flex' : 'none';
-  if (cpCanvases && cpCanvases.length > 0) {
-    var ctx0 = cpCanvases[0].getContext('2d');
-    ctx0.globalCompositeOperation = cpEraser ? 'destination-out' : 'source-over';
-    ctx0.lineWidth = cpEraser ? cpEraserSize * 2 : 3;
-  }
 }
 function setCpEraserSize(v) {
   cpEraserSize = parseInt(v) || 10;
   var lbl = document.getElementById('cp-eraser-size-val');
   if (lbl) lbl.textContent = cpEraserSize;
-  if (cpCanvases && cpCanvases.length > 0) {
-    var ctx0 = cpCanvases[0].getContext('2d');
-    if (cpEraser) ctx0.lineWidth = cpEraserSize * 2;
-  }
 }
 
 // ===== Data Layer =====

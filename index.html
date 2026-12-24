@@ -99,14 +99,14 @@ textarea{resize:vertical;min-height:80px}
 .collection-parent > .collection-group > .collection-header .coll-name{color:var(--primary)}
 .collection-parent > .collection-body > .collection-group > .collection-header{background:#eef3ff}
 /* 词语网格：一行多个紧凑卡片，减少滚动（原为每词独占一整行） */
-.word-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:8px 0}
+.word-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;padding:8px 0}
 .word-item{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:10px 10px 8px;border-radius:12px;transition:.15s;border:1px solid var(--border);background:var(--surface);min-width:0}
 .word-item.selected{background:var(--surface-2);border:2px solid var(--primary);box-shadow:0 2px 8px rgba(21,101,192,.15)}
 .word-item.reading{border:2px solid var(--primary);background:#eef4ff}
-.word-item .word-info{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0}
-.word-item .word-text{font-size:16px;font-weight:600;color:var(--text);line-height:1.35;overflow-wrap:anywhere}
+.word-item .word-info{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0;flex:1}
+.word-item .word-text{font-size:16px;font-weight:600;color:var(--text);line-height:1.35;overflow-wrap:anywhere;padding-right:22px}
 .word-cb{position:absolute;top:8px;right:8px;width:20px;height:20px;accent-color:var(--primary);cursor:pointer;z-index:2}
-.word-item .actions{display:flex;gap:4px;justify-content:flex-end;border-top:1px dashed var(--border);padding-top:6px}
+.word-item .actions{display:flex;gap:4px;justify-content:flex-end;border-top:1px dashed var(--border);padding-top:6px;margin-top:auto}
 .word-item .actions .icon-btn{width:28px;height:28px;font-size:14px}
 .word-item .tag{font-size:11px;padding:2px 7px}
 .icon-btn{width:34px;height:34px;border:none;background:var(--surface-2);border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:16px;transition:.2s}
@@ -235,12 +235,12 @@ textarea{resize:vertical;min-height:80px}
 .preview-body{white-space:pre-wrap;color:var(--text)}
 .preview-meta{display:flex;align-items:center;gap:5px;margin-top:6px;flex-wrap:wrap}
 .preview-meta .icon-btn{margin-left:auto;width:28px;height:28px;font-size:14px;border-radius:8px;background:#eef4ff}
-.preview-meaning{margin-top:6px;padding:5px 8px;background:#f1f8f3;border-left:3px solid var(--primary);border-radius:6px;font-size:13px;color:#2c7a4b;line-height:1.45}
+.preview-meaning{margin-top:6px;padding:5px 8px;background:#f1f8f3;border-left:3px solid var(--primary);border-radius:6px;font-size:12px;color:#2c7a4b;line-height:1.45;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .preview-meaning .zh-label{color:#8aa0b6;font-size:12px;margin-right:6px}
 .preview-meaning.empty{background:#f7f8fa;border-left-color:#d4dae2;color:#aab2bd;font-style:italic}
 .zh-auto{display:inline-block;margin-left:5px;padding:0 6px;border:1px solid #d4dae2;border-radius:8px;font-size:11px;color:#9aa3af;font-style:normal;vertical-align:middle}
 .zh-auto-status{color:#9aa3af;font-size:12px;font-style:normal}
-.word-meaning{display:block;margin-top:4px;font-size:13px;font-weight:400;color:#2c7a4b}
+.word-meaning{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:4px;font-size:12px;font-weight:400;color:#2c7a4b;line-height:1.45;max-width:100%}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
@@ -1517,9 +1517,11 @@ function autoTranslateFill(el, enText, kind, w) {
     if (!zh) { el.style.display = 'none'; return; }
     if (kind === 'preview') {
       el.className = 'preview-meaning';
+      el.title = zh;
       el.innerHTML = '<span class="zh-label">中文</span>' + escapeHtml(zh) + ' <span class="zh-auto">自动</span>';
     } else {
       el.className = 'word-meaning';
+      el.title = zh;
       el.innerHTML = '中文：' + escapeHtml(zh) + ' <span class="zh-auto">自动</span>';
     }
   });
@@ -2194,12 +2196,15 @@ function renderWordItem(w, depth) {
   var tagCls = w.type === 'cn' ? 'tag-cn' : (w.type === 'textbook' ? 'tag-textbook' : 'tag-en');
   var checked = selectedWordIndices.has(realIdx) ? 'checked' : '';
   // 英语内容（单词或句子）：含多个单词时可逐词点击朗读；其余类型按原样展示
-  var wordTextHtml;
+  var wordTextHtml, meaningHtml = '';
   if (w.type === 'en' || w.type === 'en-sentence') {
-    wordTextHtml = enWordsClickableHtml(w.word, realIdx, 'readWordFromList') +
-      (w.meaning && w.meaning.trim()
-        ? '<span class="word-meaning">中文：' + escapeHtml(w.meaning.trim()) + (w.meaningAuto ? ' <span class="zh-auto">自动</span>' : '') + '</span>'
-        : '<span class="word-meaning" id="wimean-' + realIdx + '">中文：自动翻译中…</span>');
+    wordTextHtml = enWordsClickableHtml(w.word, realIdx, 'readWordFromList');
+    if (w.meaning && w.meaning.trim()) {
+      meaningHtml = '<span class="word-meaning" title="' + escapeHtml(w.meaning.trim()) + '">中文：' +
+        escapeHtml(w.meaning.trim()) + (w.meaningAuto ? ' <span class="zh-auto">自动</span>' : '') + '</span>';
+    } else {
+      meaningHtml = '<span class="word-meaning" id="wimean-' + realIdx + '">中文：自动翻译中…</span>';
+    }
   } else {
     wordTextHtml = escapeHtml(w.type === 'textbook' ? (w.title || w.word) : w.word);
   }
@@ -2207,6 +2212,7 @@ function renderWordItem(w, depth) {
     '<input type="checkbox" class="word-cb" data-idx="' + realIdx + '" ' + checked + ' onchange="onWordCheck(this)">' +
     '<div class="word-info">' +
       '<div class="word-text">' + wordTextHtml + '</div>' +
+      meaningHtml +
       '<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' +
         '<span class="tag ' + tagCls + '">' + typeStr + '</span>' +
         (w.type === 'en-sentence' ? '<span class="tag tag-en-sentence">句子</span>' : '') +

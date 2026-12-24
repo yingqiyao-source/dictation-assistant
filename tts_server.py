@@ -130,8 +130,13 @@ TRANSLATE_UA = "Index-Translate-Client/1.0"   # 公网 WAF 要求，否则返回
 
 def translate_en_to_zh(text):
     """调用免费公网翻译大模型；失败抛异常由前端降级处理。"""
-    prompt = ("请将以下英文翻译为中文，给出简洁准确的中文释义"
-              "（单词给常用义，句子给通顺译文），只输出翻译结果，不要解释。\n\n" + text)
+    prompt = (
+        "你是中小学生英语默写助手，把下面的英文翻译成中文释义。严格遵守：\n"
+        "1. 单词：只输出 1~3 个最常用中文义项，用「、」连接（如：熊猫；苹果）；\n"
+        "2. 句子：只输出一句通顺自然的中文译文；\n"
+        "3. 只输出中文，不要重复英文原词、不要音标、词性、例句、括号说明或任何解释，不要换行。\n\n"
+        + text
+    )
     payload = {
         "model": TRANSLATE_MODEL,
         "messages": [{"role": "user", "content": prompt}],
@@ -145,10 +150,16 @@ def translate_en_to_zh(text):
         headers={"Content-Type": "application/json", "User-Agent": TRANSLATE_UA},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    out = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
-    return (out or "").strip()
+    last_err = None
+    for attempt in range(2):  # 免费公网偶发 504，重试一次
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            out = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+            return (out or "").strip()
+        except Exception as e:
+            last_err = e
+    raise last_err
 
 
 def audio_gc(dry_run=True):
